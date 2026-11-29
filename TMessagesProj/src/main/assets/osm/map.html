@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>map</title>
+    <link rel="stylesheet" href="leaflet.css">
+    <style>
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+        #map { position: absolute; inset: 0; background: #aad3df; }
+        * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+        .leaflet-container { font-family: sans-serif; outline: none; }
+        .leaflet-control-attribution { font-size: 9px; line-height: 12px; padding: 0 4px; background: rgba(255,255,255,0.55); color: #333; }
+        .leaflet-control-attribution a { color: #333; }
+        .tgm-icon { background: none; border: none; }
+        .tgm-icon img { display: block; transform-origin: 50% 50%; pointer-events: none; }
+        body.dark #map { background: #1b1f22; }
+        body.dark:not(.satellite) .leaflet-tile { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9); }
+        body.dark .leaflet-control-attribution { background: rgba(0,0,0,0.45); color: #ccc; }
+        body.dark .leaflet-control-attribution a { color: #ccc; }
+    </style>
+</head>
+<body>
+<div id="map"></div>
+<script src="leaflet.js"></script>
+<script src="bridge.js"></script>
+</body>
+</html>
