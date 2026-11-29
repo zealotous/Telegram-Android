@@ -25368,14 +25368,23 @@ public class MessagesController extends BaseController implements NotificationCe
 
 
     public boolean isWebBrowserUseCustomTabs() {
+        if (CleanUi.FORCE_EXTERNAL_BROWSER) {
+            return false;
+        }
         return !isWebBrowserInAppEnabled() && (webBrowserSettings == null || webBrowserSettings.display_close_button);
     }
 
     public boolean isWebBrowserInAppEnabled() {
+        if (CleanUi.FORCE_EXTERNAL_BROWSER) {
+            return false;
+        }
         return webBrowserSettings != null && !webBrowserSettings.open_external_browser;
     }
 
     public boolean isWebBrowserOpenInApp(String url) {
+        if (CleanUi.FORCE_EXTERNAL_BROWSER) {
+            return false;
+        }
         return webBrowserSettings != null && url != null && !isWebBrowserOpenInExternal(webBrowserSettings, url);
     }
 
