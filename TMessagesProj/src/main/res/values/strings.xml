@@ -11679,4 +11679,9 @@
     <string name="FpnvConsentSimSlot">SIM Slot</string>
     <string name="FpnvConsentSimSlotValue">SIM %1$d</string>
     <string name="FpnvConsentPhoneNumber">Phone Number</string>
+    <string name="InstagramDownloadVideo">Download video</string>
+    <string name="InstagramDownloading">Downloading video...</string>
+    <string name="InstagramDownloadStarted">Video download started</string>
+    <string name="InstagramDownloadFailed">Could not download this video</string>
+    <string name="InstagramNoVideo">No video found in this post</string>
 </resources>
