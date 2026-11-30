@@ -45271,28 +45271,36 @@ public class ChatActivity extends BaseFragment implements
 
         if (InstagramDownloader.isInstagramMediaUrl(str)) {
             options.add(R.drawable.menu_download_round, getString(R.string.InstagramDownloadVideo), () -> {
-                dialog.dismiss();
-                final Bulletin loadingBulletin = BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.dots_loading, getString(R.string.InstagramDownloading));
-                loadingBulletin.show();
-                InstagramDownloader.download(ChatActivity.this.getContext(), str, new InstagramDownloader.Callback() {
-                    @Override
-                    public void onResolved(int count) {
-                        try {
-                            loadingBulletin.hide();
-                        } catch (Exception ignore) {
+                try {
+                    dialog.dismiss();
+                    final Bulletin loadingBulletin = BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.dots_loading, getString(R.string.InstagramDownloading));
+                    loadingBulletin.show();
+                    InstagramDownloader.download(ChatActivity.this.getContext(), str, new InstagramDownloader.Callback() {
+                        @Override
+                        public void onResolved(int count) {
+                            try {
+                                loadingBulletin.hide();
+                            } catch (Exception ignore) {
+                            }
+                            BulletinFactory.of(ChatActivity.this).createSuccessBulletin(ApplicationLoader.applicationContext.getString(R.string.InstagramDownloadStarted)).show();
                         }
-                        BulletinFactory.of(ChatActivity.this).createSuccessBulletin(ApplicationLoader.applicationContext.getString(R.string.InstagramDownloadStarted)).show();
-                    }
 
-                    @Override
-                    public void onError(String message) {
-                        try {
-                            loadingBulletin.hide();
-                        } catch (Exception ignore) {
+                        @Override
+                        public void onError(String message) {
+                            try {
+                                loadingBulletin.hide();
+                            } catch (Exception ignore) {
+                            }
+                            BulletinFactory.of(ChatActivity.this).createErrorBulletin(message).show();
                         }
-                        BulletinFactory.of(ChatActivity.this).createErrorBulletin(message).show();
+                    });
+                } catch (Exception e) {
+                    FileLog.e(e);
+                    try {
+                        BulletinFactory.of(ChatActivity.this).createErrorBulletin(getString(R.string.InstagramDownloadFailed)).show();
+                    } catch (Exception ignore) {
                     }
-                });
+                }
             });
         }
 

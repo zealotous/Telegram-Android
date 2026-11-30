@@ -82,10 +82,17 @@ public final class InstagramDownloader {
                     callback.onError(finalError);
                     return;
                 }
-                final int count = enqueueDownloads(appContext, finalItems);
+                final int[] enqueuedRef = new int[1];
+                try {
+                    enqueuedRef[0] = enqueueDownloads(appContext, finalItems);
+                } catch (Exception e) {
+                    FileLog.e(e);
+                    enqueuedRef[0] = 0;
+                }
+                final int resolvedCount = enqueuedRef[0];
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (count > 0) {
-                        callback.onResolved(count);
+                    if (resolvedCount > 0) {
+                        callback.onResolved(resolvedCount);
                     } else {
                         callback.onError(ApplicationLoader.applicationContext.getString(R.string.InstagramDownloadFailed));
                     }
