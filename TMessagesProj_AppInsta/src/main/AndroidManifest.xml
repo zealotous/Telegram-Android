@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:name="org.telegram.messenger.ApplicationLoader"
+        android:allowBackup="false"
+        tools:replace="name, allowBackup">
+
+        <activity
+            android:name="org.telegram.messenger.InstaTestActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+    </application>
+</manifest>

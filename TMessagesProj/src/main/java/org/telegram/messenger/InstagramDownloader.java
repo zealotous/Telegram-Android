@@ -308,12 +308,16 @@ public final class InstagramDownloader {
             request.setTitle("Instagram");
             request.setDescription(context.getString(R.string.InstagramDownloadFailed));
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            request.setDestinationInExternalPublicDir(DOWNLOAD_DIR, item.fileName);
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, item.fileName);
             request.allowScanningByMediaScanner();
             if (downloadManager != null) {
-                long id = downloadManager.enqueue(request);
-                if (id != 0) {
-                    enqueued++;
+                try {
+                    long id = downloadManager.enqueue(request);
+                    if (id != 0) {
+                        enqueued++;
+                    }
+                } catch (Exception e) {
+                    Log.d("InstagramDownloader", "enqueue exception", e);
                 }
             }
         }
