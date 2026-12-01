@@ -124,10 +124,6 @@ public class MediaCodecPlayer {
         }
     }
 
-    public boolean isDone() {
-        return done;
-    }
-
     public void release() {
         if (done) return;
         done = true;
