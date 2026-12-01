@@ -17535,6 +17535,51 @@ public class ChatActivity extends BaseFragment implements
         sideControlsButtonsLayout.setButtonLoading(ChatActivitySideControlsButtonsLayout.BUTTON_PAGE_DOWN, false, true);
     }
 
+    private void downloadInstagramVideo(final String str, final boolean openWhenDone) {
+        if (str == null || !InstagramDownloader.isInstagramMediaUrl(str)) {
+            return;
+        }
+        try {
+            final Bulletin loadingBulletin = BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.dots_loading, getString(R.string.InstagramDownloading));
+            loadingBulletin.show();
+            InstagramDownloader.download(getContext(), str, openWhenDone, new InstagramDownloader.Callback() {
+                @Override
+                public void onResolved(int count) {
+                    try {
+                        loadingBulletin.hide();
+                    } catch (Exception ignore) {
+                    }
+                    if (count > 0) {
+                        BulletinFactory.of(ChatActivity.this).createSuccessBulletin(ApplicationLoader.applicationContext.getString(R.string.InstagramDownloadStarted)).show();
+                    }
+                }
+
+                @Override
+                public void onError(String message) {
+                    try {
+                        loadingBulletin.hide();
+                    } catch (Exception ignore) {
+                    }
+                    String text = message;
+                    if (message != null && (message.contains("Could not read the media")
+                            || message.contains("require_login")
+                            || message.contains("Please wait a few minutes")
+                            || message.contains("HTTP 401")
+                            || message.contains("HTTP 403"))) {
+                        text = getString(R.string.InstagramDownloadBlocked);
+                    }
+                    BulletinFactory.of(ChatActivity.this).createErrorBulletin(text).show();
+                }
+            });
+        } catch (Exception e) {
+            FileLog.e(e);
+            try {
+                BulletinFactory.of(ChatActivity.this).createErrorBulletin(getString(R.string.InstagramDownloadFailed)).show();
+            } catch (Exception ignore) {
+            }
+        }
+    }
+
     public static final boolean SCROLL_DEBUG_DELAY = false;
     private boolean pinnedProgressIsShowing;
     Runnable updatePinnedProgressRunnable;
@@ -41951,6 +41996,11 @@ public class ChatActivity extends BaseFragment implements
         }
 
         @Override
+        public void didPressLightInstagram(ChatMessageCell cell, MessageObject messageObject, String url, boolean play) {
+            downloadInstagramVideo(url, play);
+        }
+
+        @Override
         public void didPressReplyMessage(ChatMessageCell cell, int id, float x, float y, boolean longpress) {
             if (!canPerformActions()) {
                 if (!longpress) {
@@ -45271,44 +45321,8 @@ public class ChatActivity extends BaseFragment implements
 
         if (InstagramDownloader.isInstagramMediaUrl(str)) {
             options.add(R.drawable.menu_download_round, getString(R.string.InstagramDownloadVideo), () -> {
-                try {
-                    dialog.dismiss();
-                    final Bulletin loadingBulletin = BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.dots_loading, getString(R.string.InstagramDownloading));
-                    loadingBulletin.show();
-                    InstagramDownloader.download(ChatActivity.this.getContext(), str, new InstagramDownloader.Callback() {
-                        @Override
-                        public void onResolved(int count) {
-                            try {
-                                loadingBulletin.hide();
-                            } catch (Exception ignore) {
-                            }
-                            BulletinFactory.of(ChatActivity.this).createSuccessBulletin(ApplicationLoader.applicationContext.getString(R.string.InstagramDownloadStarted)).show();
-                        }
-
-                        @Override
-                        public void onError(String message) {
-                            try {
-                                loadingBulletin.hide();
-                            } catch (Exception ignore) {
-                            }
-                            String text = message;
-                            if (message != null && (message.contains("Could not read the media")
-                                    || message.contains("require_login")
-                                    || message.contains("Please wait a few minutes")
-                                    || message.contains("HTTP 401")
-                                    || message.contains("HTTP 403"))) {
-                                text = getString(R.string.InstagramDownloadBlocked);
-                            }
-                            BulletinFactory.of(ChatActivity.this).createErrorBulletin(text).show();
-                        }
-                    });
-                } catch (Exception e) {
-                    FileLog.e(e);
-                    try {
-                        BulletinFactory.of(ChatActivity.this).createErrorBulletin(getString(R.string.InstagramDownloadFailed)).show();
-                    } catch (Exception ignore) {
-                    }
-                }
+                dialog.dismiss();
+                downloadInstagramVideo(str, true);
             });
         }
 

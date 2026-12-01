@@ -354,6 +354,8 @@ public class MessageObject {
     public int emojiOnlyCount, animatedEmojiCount;
     public int totalAnimatedEmojiCount;
     private boolean layoutCreated;
+    private String lightInstagramUrl;
+    private boolean lightInstagramUrlChecked;
     private int generatedWithMinSize;
     private float generatedWithDensity;
     private boolean generatedWithCompactMode;
@@ -364,6 +366,7 @@ public class MessageObject {
     public static Pattern urlPattern;
     public static Pattern instagramUrlPattern;
     public static Pattern videoTimeUrlPattern;
+    public static Pattern lightInstagramMediaPattern;
 
     public CharSequence vCardData;
 
@@ -6780,6 +6783,35 @@ public class MessageObject {
             }
         }
         return null;
+    }
+
+    /**
+     * Returns the Instagram reel/post/tv link of an incoming message. ChatMessageCell adds play and
+     * download buttons to its link preview (or draws a compact card when there is no preview).
+     */
+    public String getLightInstagramUrl() {
+        if (lightInstagramUrlChecked) {
+            return lightInstagramUrl;
+        }
+        lightInstagramUrlChecked = true;
+        if (isOutOwner() || messageOwner == null) {
+            return null;
+        }
+        TLRPC.MessageMedia media = getMedia(this);
+        if (media instanceof TLRPC.TL_messageMediaWebPage && media.webpage != null && InstagramDownloader.isInstagramMediaUrl(media.webpage.url)) {
+            return lightInstagramUrl = media.webpage.url;
+        }
+        if (messageOwner.message == null) {
+            return null;
+        }
+        if (lightInstagramMediaPattern == null) {
+            lightInstagramMediaPattern = Pattern.compile("https?://(?:www\\.)?instagram\\.com/(?:reel|p|tv)/[A-Za-z0-9_-]+", Pattern.CASE_INSENSITIVE);
+        }
+        Matcher matcher = lightInstagramMediaPattern.matcher(messageOwner.message);
+        if (matcher.find()) {
+            lightInstagramUrl = matcher.group();
+        }
+        return lightInstagramUrl;
     }
 
     public static TLRPC.MessageMedia getMedia(MessageObject messageObject) {

@@ -661,6 +661,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             Browser.openUrl(cell.getContext(), url);
         }
 
+        default void didPressLightInstagram(ChatMessageCell cell, MessageObject messageObject, String url, boolean play) {
+        }
+
         default void didPressImage(ChatMessageCell cell, float x, float y, boolean fullPreview) {
         }
 
@@ -1193,6 +1196,19 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     boolean hasInvoicePreview;
     boolean hasInvoicePrice;
     public int linkPreviewHeight;
+    private int lightInstagramPressed; // 0 - none, 1 - play, 2 - download
+    private final RectF lightInstagramRect = new RectF();
+    private final RectF lightInstagramGradientRect = new RectF();
+    private final RectF lightInstagramPlayRect = new RectF();
+    private final RectF lightInstagramDownloadRect = new RectF();
+    private final Path lightInstagramPlayPath = new Path();
+    private final Path lightInstagramDownloadPath = new Path();
+    private Paint lightInstagramCardPaint;
+    private TextPaint lightInstagramTitlePaint;
+    private TextPaint lightInstagramSubtitlePaint;
+    private Paint lightInstagramPlayPaint;
+    private Paint lightInstagramDownloadPaint;
+    private LinearGradient lightInstagramGradient;
     int mediaOffsetY;
     int descriptionY;
     int durationWidth;
@@ -4470,6 +4486,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             result = checkContactMotionEvent(event);
         }
         if (!result) {
+            result = checkLightInstagramMotionEvent(event);
+        }
+        if (!result) {
             result = checkLinkPreviewMotionEvent(event);
         }
         if (!result) {
@@ -4540,6 +4559,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             pressedSideButton = 0;
             imagePressed = false;
             timePressed = false;
+            lightInstagramPressed = 0;
             if (linkPreview != null) {
                 linkPreview.gamePressed = false;
             }
@@ -7243,6 +7263,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 }
 
                 setMessageObjectInternal(messageObject);
+                if (hasLightInstagram() && hasLinkPreview) {
+                    // Our own play button replaces Telegram's link preview button for Instagram.
+                    drawImageButton = false;
+                }
                 giveawayMessageCell.setMessageContent(messageObject, getParentWidth(), forwardedNameWidth);
                 giveawayResultsMessageCell.setMessageContent(messageObject, getParentWidth(), forwardedNameWidth);
 
@@ -7267,6 +7291,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 } else {
                     backgroundWidth = messageObject.textWidth + getExtraTextX() * 2 + (hasGamePreview || hasInvoicePreview ? dp(10) : 0);
                 }
+                if (shouldDrawLightInstagramCard()) {
+                    backgroundWidth = Math.max(backgroundWidth, Math.min(dp(230), getParentWidth() - dp(56)));
+                }
                 if (messageObject.isSponsored()) {
                     totalHeight = dp(22.5f);
                 } else if (messageObject.type == MessageObject.TYPE_ARTICLE && widgetTimeOver()) {
@@ -7277,6 +7304,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     totalHeight = messageObject.richLayout.getHeight() + dp(19.5f) + namesOffset;
                 } else {
                     totalHeight = messageObject.textHeight() + dp(19.5f) + namesOffset;
+                    if (shouldDrawLightInstagramCard()) {
+                        totalHeight += getLightInstagramCardHeight() + dp(26);
+                    }
                 }
 
                 if (!reactionsLayoutInBubble.isSmall) {
@@ -12849,6 +12879,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
             if (!(enterTransitionInProgress && !currentMessageObject.isVoice())) {
                 drawLinkPreview(canvas, 1f);
+                drawLightInstagram(canvas);
                 getIconForCurrentState(); // sets colors
             }
 
@@ -13705,6 +13736,226 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         } else {
             drawRadialProgress.run();
         }
+    }
+
+    private boolean hasLightInstagram() {
+        return currentMessageObject != null
+                && (currentMessageObject.type == MessageObject.TYPE_TEXT || currentMessageObject.type == MessageObject.TYPE_EMOJIS)
+                && currentMessageObject.getLightInstagramUrl() != null
+                && !currentMessageObject.preview
+                && !currentMessageObject.isSponsored()
+                && !currentMessageObject.isUnsupported()
+                && !hasGamePreview
+                && !hasInvoicePreview;
+    }
+
+    private boolean shouldDrawLightInstagramCard() {
+        return hasLightInstagram()
+                && !hasLinkPreview
+                && !drawInstantView
+                && !currentMessageObject.isGiveawayOrGiveawayResults();
+    }
+
+    private int getLightInstagramCardHeight() {
+        return dp(54);
+    }
+
+    private void layoutLightInstagramCard() {
+        final int left = (int) (backgroundDrawableLeft + dp(drawPinnedBottom ? 12 : 18) + getExtraTextX() - dp(1.33f));
+        final int right = getBackgroundDrawableRight() - dp(10) - getExtraTextX();
+        final int top = (int) (textY + currentMessageObject.textHeight() + dp(6));
+        lightInstagramRect.set(left, top, Math.max(left + dp(160), right), top + getLightInstagramCardHeight());
+        final int cy = (int) lightInstagramRect.centerY();
+        lightInstagramPlayRect.set(left + dp(10), cy - dp(17), left + dp(44), cy + dp(17));
+        lightInstagramDownloadRect.set(lightInstagramRect.right - dp(44), cy - dp(17), lightInstagramRect.right - dp(10), cy + dp(17));
+    }
+
+    private void layoutLightInstagramPreviewButtons() {
+        final float radius = dp(24);
+        final float cx = photoImage.getCenterX();
+        final float cy = photoImage.getCenterY();
+        lightInstagramPlayRect.set(cx - radius, cy - radius, cx + radius, cy + radius);
+        final float downloadRadius = dp(17);
+        final float dx = photoImage.getImageX() + dp(9) + downloadRadius;
+        final float dy = photoImage.getImageY() + dp(9) + downloadRadius;
+        lightInstagramDownloadRect.set(dx - downloadRadius, dy - downloadRadius, dx + downloadRadius, dy + downloadRadius);
+    }
+
+    private void ensureLightInstagramPaints() {
+        if (lightInstagramCardPaint != null) {
+            return;
+        }
+        lightInstagramCardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        lightInstagramTitlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        lightInstagramTitlePaint.setTypeface(Typeface.DEFAULT_BOLD);
+        lightInstagramTitlePaint.setTextSize(dp(14));
+        lightInstagramTitlePaint.setColor(Color.WHITE);
+        lightInstagramSubtitlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        lightInstagramSubtitlePaint.setTextSize(dp(12));
+        lightInstagramSubtitlePaint.setColor(Color.WHITE);
+        lightInstagramPlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        lightInstagramPlayPaint.setColor(Color.WHITE);
+        lightInstagramDownloadPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        lightInstagramDownloadPaint.setStyle(Paint.Style.STROKE);
+    }
+
+    private void drawLightInstagramPlay(Canvas canvas, float cx, float cy, float radius, float alpha) {
+        ensureLightInstagramPaints();
+        lightInstagramPlayPaint.setColor(0x73000000);
+        lightInstagramPlayPaint.setAlpha((int) (255 * alpha));
+        canvas.drawCircle(cx, cy, radius, lightInstagramPlayPaint);
+        final Paint ring = lightInstagramDownloadPaint;
+        ring.setColor(0xCCFFFFFF);
+        ring.setAlpha((int) (255 * alpha));
+        ring.setStrokeWidth(dp(1.5f));
+        canvas.drawCircle(cx, cy, radius - dp(0.75f), ring);
+        final float s = radius * 0.5f;
+        lightInstagramPlayPath.reset();
+        lightInstagramPlayPath.moveTo(cx - s * 0.55f, cy - s * 0.85f);
+        lightInstagramPlayPath.lineTo(cx - s * 0.55f, cy + s * 0.85f);
+        lightInstagramPlayPath.lineTo(cx + s * 0.8f, cy);
+        lightInstagramPlayPath.close();
+        lightInstagramPlayPaint.setColor(Color.WHITE);
+        lightInstagramPlayPaint.setAlpha((int) (255 * alpha));
+        canvas.drawPath(lightInstagramPlayPath, lightInstagramPlayPaint);
+    }
+
+    private void drawLightInstagramDownload(Canvas canvas, float cx, float cy, float radius, float alpha) {
+        ensureLightInstagramPaints();
+        lightInstagramPlayPaint.setColor(0x73000000);
+        lightInstagramPlayPaint.setAlpha((int) (255 * alpha));
+        canvas.drawCircle(cx, cy, radius, lightInstagramPlayPaint);
+
+        final Paint paint = lightInstagramDownloadPaint;
+        paint.setColor(Color.WHITE);
+        paint.setAlpha((int) (255 * alpha));
+        paint.setStrokeWidth(Math.max(dp(1.4f), radius * 0.14f));
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        lightInstagramDownloadPath.reset();
+        lightInstagramDownloadPath.moveTo(cx - radius * 0.36f, cy + radius * 0.14f);
+        lightInstagramDownloadPath.lineTo(cx - radius * 0.36f, cy + radius * 0.38f);
+        lightInstagramDownloadPath.lineTo(cx + radius * 0.36f, cy + radius * 0.38f);
+        lightInstagramDownloadPath.lineTo(cx + radius * 0.36f, cy + radius * 0.14f);
+        lightInstagramDownloadPath.moveTo(cx, cy - radius * 0.5f);
+        lightInstagramDownloadPath.lineTo(cx, cy + radius * 0.14f);
+        lightInstagramDownloadPath.moveTo(cx - radius * 0.22f, cy - radius * 0.12f);
+        lightInstagramDownloadPath.lineTo(cx, cy + radius * 0.14f);
+        lightInstagramDownloadPath.lineTo(cx + radius * 0.22f, cy - radius * 0.12f);
+        canvas.drawPath(lightInstagramDownloadPath, paint);
+    }
+
+    private void drawLightInstagram(Canvas canvas) {
+        if (!hasLightInstagram()) {
+            return;
+        }
+        ensureLightInstagramPaints();
+        if (hasLinkPreview) {
+            if (drawPhotoImage && photoImage.getImageWidth() > 0 && photoImage.getImageHeight() > 0) {
+                layoutLightInstagramPreviewButtons();
+                drawLightInstagramPlay(canvas, lightInstagramPlayRect.centerX(), lightInstagramPlayRect.centerY(), dp(24), lightInstagramPressed == 1 ? 1f : 0.92f);
+                drawLightInstagramDownload(canvas, lightInstagramDownloadRect.centerX(), lightInstagramDownloadRect.centerY(), dp(17), lightInstagramPressed == 2 ? 1f : 0.92f);
+            }
+            return;
+        }
+        if (!shouldDrawLightInstagramCard()) {
+            return;
+        }
+        layoutLightInstagramCard();
+        final RectF r = lightInstagramRect;
+        if (!r.equals(lightInstagramGradientRect)) {
+            lightInstagramGradientRect.set(r);
+            lightInstagramGradient = new LinearGradient(r.left, r.top, r.right, r.bottom,
+                    new int[]{0xFFF58529, 0xFFDD2A7B, 0xFF8134AF}, null, Shader.TileMode.CLAMP);
+        }
+        lightInstagramCardPaint.setShader(lightInstagramGradient);
+        lightInstagramCardPaint.setAlpha(lightInstagramPressed != 0 ? 220 : 255);
+        canvas.drawRoundRect(r, dp(14), dp(14), lightInstagramCardPaint);
+        lightInstagramCardPaint.setShader(null);
+
+        drawLightInstagramPlay(canvas, lightInstagramPlayRect.centerX(), lightInstagramPlayRect.centerY(), dp(17), lightInstagramPressed == 1 ? 1f : 0.95f);
+        drawLightInstagramDownload(canvas, lightInstagramDownloadRect.centerX(), lightInstagramDownloadRect.centerY(), dp(17), lightInstagramPressed == 2 ? 1f : 0.95f);
+
+        final float textX = r.left + dp(53);
+        final float maxRight = lightInstagramDownloadRect.left - dp(6);
+        lightInstagramTitlePaint.setAlpha(lightInstagramPressed != 0 ? 200 : 255);
+        canvas.drawText("Instagram", textX, r.centerY() - dp(2), lightInstagramTitlePaint);
+        lightInstagramSubtitlePaint.setAlpha(lightInstagramPressed != 0 ? 160 : 215);
+        CharSequence subtitle = TextUtils.ellipsize(LocaleController.getString(R.string.InstagramWatchVideo), lightInstagramSubtitlePaint, Math.max(0, maxRight - textX), TextUtils.TruncateAt.END);
+        canvas.drawText(subtitle, 0, subtitle.length(), textX, r.centerY() + dp(14), lightInstagramSubtitlePaint);
+    }
+
+    private int lightInstagramHitButton(float x, float y) {
+        if (!hasLightInstagram()) {
+            return 0;
+        }
+        if (hasLinkPreview) {
+            if (!drawPhotoImage || photoImage.getImageWidth() <= 0 || photoImage.getImageHeight() <= 0) {
+                return 0;
+            }
+            layoutLightInstagramPreviewButtons();
+        } else {
+            if (!shouldDrawLightInstagramCard()) {
+                return 0;
+            }
+            layoutLightInstagramCard();
+        }
+        if (lightInstagramPlayRect.contains(x, y)) {
+            return 1;
+        }
+        if (lightInstagramDownloadRect.contains(x, y)) {
+            return 2;
+        }
+        return 0;
+    }
+
+    private boolean checkLightInstagramMotionEvent(MotionEvent event) {
+        if (!hasLightInstagram()) {
+            lightInstagramPressed = 0;
+            return false;
+        }
+        final int hit = lightInstagramHitButton(getEventX(event), getEventY(event));
+        switch (event.getAction()) {
+            case MotionEvent.ACTION_DOWN:
+                if (hit != 0) {
+                    lightInstagramPressed = hit;
+                    invalidate();
+                    return true;
+                }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (lightInstagramPressed != 0) {
+                    if (hit != lightInstagramPressed) {
+                        lightInstagramPressed = 0;
+                        invalidate();
+                    }
+                    return true;
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+                if (lightInstagramPressed != 0) {
+                    final int pressed = lightInstagramPressed;
+                    lightInstagramPressed = 0;
+                    invalidate();
+                    if (hit == pressed && delegate != null) {
+                        final String url = currentMessageObject.getLightInstagramUrl();
+                        if (url != null) {
+                            playSoundEffect(SoundEffectConstants.CLICK);
+                            delegate.didPressLightInstagram(this, currentMessageObject, url, pressed == 1);
+                        }
+                    }
+                    return true;
+                }
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                if (lightInstagramPressed != 0) {
+                    lightInstagramPressed = 0;
+                    invalidate();
+                    return true;
+                }
+                break;
+        }
+        return false;
     }
 
     public void drawLinkPreview(Canvas canvas, float alpha) {

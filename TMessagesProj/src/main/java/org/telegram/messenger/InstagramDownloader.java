@@ -70,7 +70,50 @@ public final class InstagramDownloader {
     }
 
     public static void download(final Context context, final String url, final Callback callback) {
+        download(context, url, true, callback);
+    }
+
+    public static File getCachedVideo(Context context, String url) {
+        final Matcher matcher = MEDIA_URL.matcher(url == null ? "" : url);
+        if (!matcher.find()) {
+            return null;
+        }
+        File file = new File(getCacheDir(context), matcher.group(2) + ".mp4");
+        return file.exists() && file.length() > 0 ? file : null;
+    }
+
+    public static boolean openCached(Context context, String url) {
+        File cached = getCachedVideo(context, url);
+        if (cached == null) {
+            return false;
+        }
+        openPlayer(context, cached.getAbsolutePath());
+        return true;
+    }
+
+    private static File getCacheDir(Context context) {
+        File dir = new File(context.getCacheDir(), "instagram");
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    /**
+     * @param openWhenDone open the built-in player as soon as the download finishes; when false the
+     *                     file is only saved to the Downloads folder.
+     */
+    public static void download(final Context context, final String url, final boolean openWhenDone, final Callback callback) {
         final Context appContext = context.getApplicationContext();
+        if (openWhenDone) {
+            // Already played once: open the cached copy instead of resolving/downloading again.
+            File cached = getCachedVideo(appContext, url);
+            if (cached != null) {
+                AndroidUtilities.runOnUIThread(() -> openPlayer(appContext, cached.getAbsolutePath()));
+                callback.onResolved(-1);
+                return;
+            }
+        }
         Utilities.globalQueue.postRunnable(() -> {
             List<MediaItem> items = null;
             String error = null;
@@ -97,7 +140,7 @@ public final class InstagramDownloader {
                 }
                 final int resolvedCount = enqueued == null ? 0 : enqueued.size();
                 if (resolvedCount > 0) {
-                    registerDownloadCompleteReceiver(appContext, enqueued);
+                    registerDownloadCompleteReceiver(appContext, enqueued, openWhenDone);
                     callback.onResolved(resolvedCount);
                 } else {
                     callback.onError(ApplicationLoader.applicationContext.getString(R.string.InstagramDownloadFailed));
@@ -245,11 +288,11 @@ public final class InstagramDownloader {
     private static void collectVideos(JSONObject product, List<MediaItem> out, String username, String shortcode) {
         JSONArray carousel = product.optJSONArray("carousel_media");
         if (carousel == null) {
-            addVideo(out, product, username + "_" + shortcode);
+            addVideo(out, product, shortcode);
             return;
         }
         for (int i = 0; i < carousel.length(); i++) {
-            addVideo(out, carousel.optJSONObject(i), username + "_" + shortcode + "_" + (i + 1));
+            addVideo(out, carousel.optJSONObject(i), i == 0 ? shortcode : shortcode + "_" + (i + 1));
         }
     }
 
@@ -331,12 +374,16 @@ public final class InstagramDownloader {
     }
 
     private static final HashMap<Long, String> PENDING_DOWNLOADS = new HashMap<>();
+    private static final HashMap<Long, Boolean> PENDING_OPEN_WHEN_DONE = new HashMap<>();
     private static BroadcastReceiver downloadCompleteReceiver;
     private static Context receiverAppContext;
 
-    private static void registerDownloadCompleteReceiver(Context appContext, HashMap<Long, String> ids) {
+    private static void registerDownloadCompleteReceiver(Context appContext, HashMap<Long, String> ids, boolean openWhenDone) {
         synchronized (PENDING_DOWNLOADS) {
             PENDING_DOWNLOADS.putAll(ids);
+            for (Long id : ids.keySet()) {
+                PENDING_OPEN_WHEN_DONE.put(id, openWhenDone);
+            }
             if (downloadCompleteReceiver != null) {
                 return;
             }
@@ -352,14 +399,19 @@ public final class InstagramDownloader {
                         return;
                     }
                     String fileName;
+                    boolean openWhenDone = true;
                     synchronized (PENDING_DOWNLOADS) {
                         fileName = PENDING_DOWNLOADS.remove(id);
+                        Boolean open = PENDING_OPEN_WHEN_DONE.remove(id);
+                        if (open != null) {
+                            openWhenDone = open;
+                        }
                         if (PENDING_DOWNLOADS.isEmpty()) {
                             unregisterDownloadCompleteReceiver();
                         }
                     }
                     if (fileName != null) {
-                        handleDownloadCompleted(context.getApplicationContext(), id, fileName);
+                        handleDownloadCompleted(context.getApplicationContext(), id, fileName, openWhenDone);
                     }
                 }
             };
@@ -394,7 +446,7 @@ public final class InstagramDownloader {
         }
     }
 
-    private static void handleDownloadCompleted(final Context appContext, final long downloadId, final String fileName) {
+    private static void handleDownloadCompleted(final Context appContext, final long downloadId, final String fileName, final boolean openWhenDone) {
         Utilities.globalQueue.postRunnable(() -> {
             try {
                 if (!isDownloadSuccessful(appContext, downloadId)) {
@@ -410,23 +462,28 @@ public final class InstagramDownloader {
                 }
                 // Copy through the DownloadManager URI: on Android 13+ the public Downloads
                 // directory is not directly readable by path without media permissions.
-                File target = new File(appContext.getCacheDir(), "instagram_" + downloadId + ".mp4");
-                try (InputStream in = appContext.getContentResolver().openInputStream(uri);
-                     java.io.FileOutputStream out = new java.io.FileOutputStream(target)) {
-                    if (in == null) {
-                        return;
-                    }
-                    byte[] buffer = new byte[64 * 1024];
-                    int read;
-                    while ((read = in.read(buffer)) > 0) {
-                        out.write(buffer, 0, read);
+                // The name is derived from the Instagram shortcode, so the next play reuses it.
+                File target = new File(getCacheDir(appContext), fileName);
+                if (!target.exists() || target.length() == 0) {
+                    try (InputStream in = appContext.getContentResolver().openInputStream(uri);
+                         java.io.FileOutputStream out = new java.io.FileOutputStream(target)) {
+                        if (in == null) {
+                            return;
+                        }
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = in.read(buffer)) > 0) {
+                            out.write(buffer, 0, read);
+                        }
                     }
                 }
                 if (target.length() == 0) {
                     return;
                 }
-                final String path = target.getAbsolutePath();
-                AndroidUtilities.runOnUIThread(() -> openPlayer(appContext, path));
+                if (openWhenDone) {
+                    final String path = target.getAbsolutePath();
+                    AndroidUtilities.runOnUIThread(() -> openPlayer(appContext, path));
+                }
             } catch (Exception e) {
                 FileLog.e(e);
             }
