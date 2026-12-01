@@ -1,8 +1,13 @@
 package org.telegram.messenger;
 
 import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
 import android.util.Log;
 
@@ -10,10 +15,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -82,21 +89,19 @@ public final class InstagramDownloader {
                     callback.onError(finalError);
                     return;
                 }
-                final int[] enqueuedRef = new int[1];
+                HashMap<Long, String> enqueued = null;
                 try {
-                    enqueuedRef[0] = enqueueDownloads(appContext, finalItems);
+                    enqueued = enqueueDownloads(appContext, finalItems);
                 } catch (Exception e) {
                     FileLog.e(e);
-                    enqueuedRef[0] = 0;
                 }
-                final int resolvedCount = enqueuedRef[0];
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (resolvedCount > 0) {
-                        callback.onResolved(resolvedCount);
-                    } else {
-                        callback.onError(ApplicationLoader.applicationContext.getString(R.string.InstagramDownloadFailed));
-                    }
-                });
+                final int resolvedCount = enqueued == null ? 0 : enqueued.size();
+                if (resolvedCount > 0) {
+                    registerDownloadCompleteReceiver(appContext, enqueued);
+                    callback.onResolved(resolvedCount);
+                } else {
+                    callback.onError(ApplicationLoader.applicationContext.getString(R.string.InstagramDownloadFailed));
+                }
             });
         });
     }
@@ -297,9 +302,12 @@ public final class InstagramDownloader {
         return Long.toString(id);
     }
 
-    private static int enqueueDownloads(Context context, List<MediaItem> items) {
+    private static HashMap<Long, String> enqueueDownloads(Context context, List<MediaItem> items) {
+        HashMap<Long, String> enqueued = new HashMap<>();
         DownloadManager downloadManager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
-        int enqueued = 0;
+        if (downloadManager == null) {
+            return enqueued;
+        }
         for (MediaItem item : items) {
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(item.url));
             request.addRequestHeader("User-Agent", MOBILE_UA);
@@ -310,17 +318,151 @@ public final class InstagramDownloader {
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, item.fileName);
             request.allowScanningByMediaScanner();
-            if (downloadManager != null) {
-                try {
-                    long id = downloadManager.enqueue(request);
-                    if (id != 0) {
-                        enqueued++;
-                    }
-                } catch (Exception e) {
-                    Log.d("InstagramDownloader", "enqueue exception", e);
+            try {
+                long id = downloadManager.enqueue(request);
+                if (id != 0) {
+                    enqueued.put(id, item.fileName);
                 }
+            } catch (Exception e) {
+                Log.d("InstagramDownloader", "enqueue exception", e);
             }
         }
         return enqueued;
+    }
+
+    private static final HashMap<Long, String> PENDING_DOWNLOADS = new HashMap<>();
+    private static BroadcastReceiver downloadCompleteReceiver;
+    private static Context receiverAppContext;
+
+    private static void registerDownloadCompleteReceiver(Context appContext, HashMap<Long, String> ids) {
+        synchronized (PENDING_DOWNLOADS) {
+            PENDING_DOWNLOADS.putAll(ids);
+            if (downloadCompleteReceiver != null) {
+                return;
+            }
+            receiverAppContext = appContext;
+            downloadCompleteReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (intent == null || !DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) {
+                        return;
+                    }
+                    long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                    if (id == -1) {
+                        return;
+                    }
+                    String fileName;
+                    synchronized (PENDING_DOWNLOADS) {
+                        fileName = PENDING_DOWNLOADS.remove(id);
+                        if (PENDING_DOWNLOADS.isEmpty()) {
+                            unregisterDownloadCompleteReceiver();
+                        }
+                    }
+                    if (fileName != null) {
+                        handleDownloadCompleted(context.getApplicationContext(), id, fileName);
+                    }
+                }
+            };
+            IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+            try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    appContext.registerReceiver(downloadCompleteReceiver, filter, Context.RECEIVER_EXPORTED);
+                } else {
+                    appContext.registerReceiver(downloadCompleteReceiver, filter);
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+                downloadCompleteReceiver = null;
+                receiverAppContext = null;
+            }
+        }
+    }
+
+    private static void unregisterDownloadCompleteReceiver() {
+        if (downloadCompleteReceiver == null) {
+            return;
+        }
+        try {
+            if (receiverAppContext != null) {
+                receiverAppContext.unregisterReceiver(downloadCompleteReceiver);
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        } finally {
+            downloadCompleteReceiver = null;
+            receiverAppContext = null;
+        }
+    }
+
+    private static void handleDownloadCompleted(final Context appContext, final long downloadId, final String fileName) {
+        Utilities.globalQueue.postRunnable(() -> {
+            try {
+                if (!isDownloadSuccessful(appContext, downloadId)) {
+                    return;
+                }
+                DownloadManager downloadManager = (DownloadManager) appContext.getSystemService(Context.DOWNLOAD_SERVICE);
+                if (downloadManager == null) {
+                    return;
+                }
+                Uri uri = downloadManager.getUriForDownloadedFile(downloadId);
+                if (uri == null) {
+                    return;
+                }
+                // Copy through the DownloadManager URI: on Android 13+ the public Downloads
+                // directory is not directly readable by path without media permissions.
+                File target = new File(appContext.getCacheDir(), "instagram_" + downloadId + ".mp4");
+                try (InputStream in = appContext.getContentResolver().openInputStream(uri);
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(target)) {
+                    if (in == null) {
+                        return;
+                    }
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    while ((read = in.read(buffer)) > 0) {
+                        out.write(buffer, 0, read);
+                    }
+                }
+                if (target.length() == 0) {
+                    return;
+                }
+                final String path = target.getAbsolutePath();
+                AndroidUtilities.runOnUIThread(() -> openPlayer(appContext, path));
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        });
+    }
+
+    private static boolean isDownloadSuccessful(Context context, long downloadId) {
+        DownloadManager downloadManager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
+        if (downloadManager == null) {
+            return false;
+        }
+        Cursor cursor = null;
+        try {
+            cursor = downloadManager.query(new DownloadManager.Query().setFilterById(downloadId));
+            if (cursor != null && cursor.moveToFirst()) {
+                int column = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
+                return column != -1 && cursor.getInt(column) == DownloadManager.STATUS_SUCCESSFUL;
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
+        return false;
+    }
+
+    private static void openPlayer(Context context, String path) {
+        try {
+            Intent intent = new Intent(context, org.telegram.ui.InstagramVideoPlayerActivity.class);
+            intent.putExtra(org.telegram.ui.InstagramVideoPlayerActivity.EXTRA_VIDEO_PATH, path);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 }
