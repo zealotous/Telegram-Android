@@ -45291,7 +45291,15 @@ public class ChatActivity extends BaseFragment implements
                                 loadingBulletin.hide();
                             } catch (Exception ignore) {
                             }
-                            BulletinFactory.of(ChatActivity.this).createErrorBulletin(message).show();
+                            String text = message;
+                            if (message != null && (message.contains("Could not read the media")
+                                    || message.contains("require_login")
+                                    || message.contains("Please wait a few minutes")
+                                    || message.contains("HTTP 401")
+                                    || message.contains("HTTP 403"))) {
+                                text = getString(R.string.InstagramDownloadBlocked);
+                            }
+                            BulletinFactory.of(ChatActivity.this).createErrorBulletin(text).show();
                         }
                     });
                 } catch (Exception e) {

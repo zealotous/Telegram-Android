@@ -267,5 +267,6 @@
     <string name="InstagramDownloading">Скачивание видео...</string>
     <string name="InstagramDownloadStarted">Скачивание видео началось</string>
     <string name="InstagramDownloadFailed">Не удалось скачать это видео</string>
+    <string name="InstagramDownloadBlocked">Instagram сейчас не отдаёт видео. Пост может быть закрытым или удалённым, либо Instagram ограничивает загрузку по IP. Попробуйте позже или с другой сети.</string>
     <string name="InstagramNoVideo">Во этом посте нет видео</string>
 </resources>

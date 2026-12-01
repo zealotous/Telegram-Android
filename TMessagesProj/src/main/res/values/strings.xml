@@ -11683,5 +11683,6 @@
     <string name="InstagramDownloading">Downloading video...</string>
     <string name="InstagramDownloadStarted">Video download started</string>
     <string name="InstagramDownloadFailed">Could not download this video</string>
+    <string name="InstagramDownloadBlocked">Instagram is not returning the video right now. The post may be private or deleted, or Instagram is rate-limiting downloads. Try again later or from another network.</string>
     <string name="InstagramNoVideo">No video found in this post</string>
 </resources>
