@@ -6805,7 +6805,7 @@ public class MessageObject {
             return null;
         }
         if (lightInstagramMediaPattern == null) {
-            lightInstagramMediaPattern = Pattern.compile("https?://(?:www\\.)?instagram\\.com/(?:reel|p|tv)/[A-Za-z0-9_-]+", Pattern.CASE_INSENSITIVE);
+            lightInstagramMediaPattern = Pattern.compile("https?://(?:www\\.)?instagram\\.com/(?:reel|reels|p|tv)/[A-Za-z0-9_-]+", Pattern.CASE_INSENSITIVE);
         }
         Matcher matcher = lightInstagramMediaPattern.matcher(messageOwner.message);
         if (matcher.find()) {

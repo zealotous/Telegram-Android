@@ -1,6 +1,9 @@
 package org.telegram.messenger;
 
 import android.app.DownloadManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -15,6 +18,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.FileOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -50,6 +54,10 @@ public final class InstagramDownloader {
     public interface InlineCallback {
         void onReady(File file);
         void onError(String message);
+    }
+
+    public interface PosterCallback {
+        void onPoster(Bitmap bitmap);
     }
 
     public static final class MediaItem {
@@ -201,6 +209,135 @@ public final class InstagramDownloader {
                 }
             });
         });
+    }
+
+    public static void loadPoster(final Context context, final String url, final PosterCallback callback) {
+        final Context appContext = context.getApplicationContext();
+        final Matcher matcher = MEDIA_URL.matcher(url == null ? "" : url);
+        if (!matcher.find()) {
+            return;
+        }
+        final String shortcode = matcher.group(2);
+        Utilities.globalQueue.postRunnable(() -> {
+            File posterFile = new File(getCacheDir(appContext), shortcode + ".jpg");
+            Bitmap bitmap = null;
+            if (posterFile.exists() && posterFile.length() > 0) {
+                bitmap = BitmapFactory.decodeFile(posterFile.getAbsolutePath());
+            }
+            if (bitmap == null) {
+                File video = getCachedVideo(appContext, url);
+                if (video != null) {
+                    bitmap = videoFrame(video);
+                }
+            }
+            if (bitmap == null) {
+                try {
+                    String posterUrl = resolvePosterUrl(url);
+                    if (posterUrl != null) {
+                        bitmap = downloadBitmap(posterUrl);
+                    }
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
+            if (bitmap != null) {
+                try (FileOutputStream out = new FileOutputStream(posterFile)) {
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out);
+                } catch (Exception ignore) {
+                }
+            }
+            final Bitmap result = bitmap;
+            if (result != null) {
+                AndroidUtilities.runOnUIThread(() -> callback.onPoster(result));
+            }
+        });
+    }
+
+    private static Bitmap videoFrame(File file) {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(file.getAbsolutePath());
+            return retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignore) {
+            }
+        }
+    }
+
+    private static String resolvePosterUrl(String url) throws Exception {
+        final Matcher matcher = MEDIA_URL.matcher(url);
+        if (!matcher.find()) {
+            return null;
+        }
+        final String route = matcher.group(1);
+        final String shortcode = matcher.group(2);
+        final String mediaId = shortcodeToMediaId(shortcode);
+        final String html = fetchHtml("https://www.instagram.com/" + route + "/" + shortcode + "/");
+        final List<String> scripts = findScriptsContainingMedia(html, mediaId);
+        for (String scriptBody : scripts) {
+            try {
+                JSONObject product = findProduct(new JSONObject(scriptBody), mediaId, "");
+                if (product != null) {
+                    String poster = extractPosterUrl(product);
+                    if (poster != null) {
+                        return poster;
+                    }
+                }
+            } catch (Exception ignore) {
+            }
+        }
+        return null;
+    }
+
+    private static String extractPosterUrl(JSONObject product) {
+        JSONObject images = product.optJSONObject("image_versions2");
+        if (images != null) {
+            JSONArray candidates = images.optJSONArray("candidates");
+            if (candidates != null) {
+                for (int i = 0; i < candidates.length(); i++) {
+                    JSONObject candidate = candidates.optJSONObject(i);
+                    String candidateUrl = candidate == null ? null : candidate.optString("url");
+                    if (candidateUrl != null && !candidateUrl.isEmpty()) {
+                        return candidateUrl;
+                    }
+                }
+            }
+        }
+        String fallback = product.optString("thumbnail_src");
+        if (fallback.isEmpty()) {
+            fallback = product.optString("display_url");
+        }
+        if (!fallback.isEmpty()) {
+            return fallback;
+        }
+        JSONArray carousel = product.optJSONArray("carousel_media");
+        if (carousel != null && carousel.length() > 0) {
+            JSONObject first = carousel.optJSONObject(0);
+            if (first != null) {
+                return extractPosterUrl(first);
+            }
+        }
+        return null;
+    }
+
+    private static Bitmap downloadBitmap(String url) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setRequestMethod("GET");
+        connection.setRequestProperty("User-Agent", MOBILE_UA);
+        connection.setRequestProperty("Referer", "https://www.instagram.com/");
+        connection.setConnectTimeout(30_000);
+        connection.setReadTimeout(30_000);
+        int responseCode = connection.getResponseCode();
+        if (responseCode >= 400) {
+            return null;
+        }
+        try (InputStream inputStream = connection.getInputStream()) {
+            return BitmapFactory.decodeStream(inputStream);
+        }
     }
 
     public static List<MediaItem> resolveVideos(String url) throws Exception {
