@@ -29,6 +29,7 @@ import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
@@ -39,6 +40,7 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.CornerPathEffect;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -50,6 +52,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Region;
 import android.graphics.Shader;
+import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -83,6 +86,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.SoundEffectConstants;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
@@ -93,6 +97,9 @@ import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import android.view.animation.Interpolator;
+import android.widget.FrameLayout;
+
+import androidx.media3.common.Player;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -123,6 +130,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FlagSecureReason;
 import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.ImageLocation;
+import org.telegram.messenger.InstagramDownloader;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.LocaleController;
@@ -148,6 +156,8 @@ import org.telegram.messenger.utils.CountdownTimer;
 import org.telegram.messenger.utils.DrawableUtils;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
 import org.telegram.messenger.utils.tlutils.TlUtils;
+import org.telegram.ui.InstagramVideoPlayerActivity;
+import org.telegram.ui.Components.VideoPlayer;
 import org.telegram.messenger.video.OldVideoPlayerRewinder;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
@@ -1209,6 +1219,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private Paint lightInstagramPlayPaint;
     private Paint lightInstagramDownloadPaint;
     private LinearGradient lightInstagramGradient;
+    private FrameLayout lightInstagramInlineContainer;
+    private TextureView lightInstagramInlineTexture;
+    private LightInstagramControls lightInstagramInlineControls;
+    private VideoPlayer lightInstagramInlinePlayer;
+    private String lightInstagramInlinePath;
+    private String lightInstagramInlineUrl;
+    private boolean lightInstagramInlineDownloading;
+    private boolean lightInstagramInlinePrepared;
+    private int lightInstagramVideoWidth;
+    private int lightInstagramVideoHeight;
+    private float lightInstagramVideoPixelRatio = 1f;
     int mediaOffsetY;
     int descriptionY;
     int durationWidth;
@@ -5843,8 +5864,19 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility != VISIBLE && lightInstagramInlinePlayer != null) {
+            lightInstagramInlinePlayer.pause();
+            if (lightInstagramInlineControls != null) {
+                lightInstagramInlineControls.invalidate();
+            }
+        }
+    }
+
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        releaseLightInstagramInline();
 
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
@@ -6266,6 +6298,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public MultiLayoutTypingAnimator botDraftTypingAnimator;
 
     private void setMessageContent(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean bottomNear, boolean topNear, boolean firstInChat, boolean lastInChatList) {
+        if (currentMessageObject != messageObject) {
+            releaseLightInstagramInline();
+        }
         if (messageObject.checkLayout() || currentPosition != null && lastHeight != AndroidUtilities.displaySize.y) {
             currentMessageObject = null;
         }
@@ -12625,6 +12660,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 videoRadialProgress.setProgressRect(videoButtonX, videoButtonY, videoButtonX + dp(24), videoButtonY + dp(24));
             }
         }
+        if (lightInstagramInlineContainer != null) {
+            layoutLightInstagramInline();
+        }
     }
 
     public boolean needDelayRoundProgressDraw() {
@@ -13846,14 +13884,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private void drawLightInstagram(Canvas canvas) {
-        if (!hasLightInstagram()) {
+        if (!hasLightInstagram() || lightInstagramInlineContainer != null) {
             return;
         }
         ensureLightInstagramPaints();
         if (hasLinkPreview) {
             if (drawPhotoImage && photoImage.getImageWidth() > 0 && photoImage.getImageHeight() > 0) {
                 layoutLightInstagramPreviewButtons();
-                drawLightInstagramPlay(canvas, lightInstagramPlayRect.centerX(), lightInstagramPlayRect.centerY(), dp(24), lightInstagramPressed == 1 ? 1f : 0.92f);
+                if (lightInstagramInlineDownloading) {
+                    drawLightInstagramLoading(canvas, lightInstagramPlayRect.centerX(), lightInstagramPlayRect.centerY(), dp(24));
+                } else {
+                    drawLightInstagramPlay(canvas, lightInstagramPlayRect.centerX(), lightInstagramPlayRect.centerY(), dp(24), lightInstagramPressed == 1 ? 1f : 0.92f);
+                }
                 drawLightInstagramDownload(canvas, lightInstagramDownloadRect.centerX(), lightInstagramDownloadRect.centerY(), dp(17), lightInstagramPressed == 2 ? 1f : 0.92f);
             }
             return;
@@ -13873,7 +13915,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         canvas.drawRoundRect(r, dp(14), dp(14), lightInstagramCardPaint);
         lightInstagramCardPaint.setShader(null);
 
-        drawLightInstagramPlay(canvas, lightInstagramPlayRect.centerX(), lightInstagramPlayRect.centerY(), dp(17), lightInstagramPressed == 1 ? 1f : 0.95f);
+        if (lightInstagramInlineDownloading) {
+            drawLightInstagramLoading(canvas, lightInstagramPlayRect.centerX(), lightInstagramPlayRect.centerY(), dp(17));
+        } else {
+            drawLightInstagramPlay(canvas, lightInstagramPlayRect.centerX(), lightInstagramPlayRect.centerY(), dp(17), lightInstagramPressed == 1 ? 1f : 0.95f);
+        }
         drawLightInstagramDownload(canvas, lightInstagramDownloadRect.centerX(), lightInstagramDownloadRect.centerY(), dp(17), lightInstagramPressed == 2 ? 1f : 0.95f);
 
         final float textX = r.left + dp(53);
@@ -13937,11 +13983,20 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     final int pressed = lightInstagramPressed;
                     lightInstagramPressed = 0;
                     invalidate();
-                    if (hit == pressed && delegate != null) {
+                    if (hit == pressed) {
                         final String url = currentMessageObject.getLightInstagramUrl();
                         if (url != null) {
                             playSoundEffect(SoundEffectConstants.CLICK);
-                            delegate.didPressLightInstagram(this, currentMessageObject, url, pressed == 1);
+                            if (pressed == 1) {
+                                if (hasLinkPreview) {
+                                    startLightInstagramInline(url);
+                                } else if (delegate != null) {
+                                    // no preview to grow into: play the compact card in the full player
+                                    delegate.didPressLightInstagram(this, currentMessageObject, url, true);
+                                }
+                            } else if (delegate != null) {
+                                delegate.didPressLightInstagram(this, currentMessageObject, url, false);
+                            }
                         }
                     }
                     return true;
@@ -13956,6 +14011,390 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 break;
         }
         return false;
+    }
+
+    private void startLightInstagramInline(String url) {
+        if (url == null) {
+            return;
+        }
+        if (url.equals(lightInstagramInlineUrl)) {
+            if (lightInstagramInlineContainer != null) {
+                toggleLightInstagramInline();
+            }
+            return;
+        }
+        releaseLightInstagramInline();
+        lightInstagramInlineUrl = url;
+        final File cached = InstagramDownloader.getCachedVideo(getContext(), url);
+        if (cached != null) {
+            prepareLightInstagramInline(cached);
+            return;
+        }
+        lightInstagramInlineDownloading = true;
+        invalidate();
+        InstagramDownloader.playInline(getContext(), url, new InstagramDownloader.InlineCallback() {
+            @Override
+            public void onReady(File file) {
+                if (url.equals(lightInstagramInlineUrl)) {
+                    lightInstagramInlineDownloading = false;
+                    prepareLightInstagramInline(file);
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                if (url.equals(lightInstagramInlineUrl)) {
+                    lightInstagramInlineUrl = null;
+                    lightInstagramInlineDownloading = false;
+                    invalidate();
+                }
+                try {
+                    final String text = InstagramDownloader.isBlockedError(message)
+                            ? getContext().getString(R.string.InstagramDownloadBlocked)
+                            : getContext().getString(R.string.InstagramDownloadFailed);
+                    Toast.makeText(getContext(), text, Toast.LENGTH_SHORT).show();
+                } catch (Exception ignore) {
+                }
+            }
+        });
+    }
+
+    private void prepareLightInstagramInline(final File file) {
+        if (!isCellAttachedToWindow() || currentMessageObject == null) {
+            return;
+        }
+        lightInstagramInlinePath = file.getAbsolutePath();
+        lightInstagramInlinePrepared = false;
+        lightInstagramVideoWidth = 0;
+        lightInstagramVideoHeight = 0;
+
+        final Context context = getContext();
+        final FrameLayout frame = new FrameLayout(context);
+        frame.setBackgroundColor(0xFF000000);
+        final TextureView texture = new TextureView(context);
+        frame.addView(texture, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        final LightInstagramControls controls = new LightInstagramControls(context);
+        frame.addView(controls, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        lightInstagramInlineContainer = frame;
+        lightInstagramInlineTexture = texture;
+        lightInstagramInlineControls = controls;
+
+        final VideoPlayer player = new VideoPlayer();
+        lightInstagramInlinePlayer = player;
+        player.setDelegate(new VideoPlayer.VideoPlayerDelegate() {
+            @Override
+            public void onStateChanged(boolean playWhenReady, int playbackState) {
+                if (playbackState == Player.STATE_ENDED && lightInstagramInlinePlayer == player) {
+                    player.pause();
+                    player.seekTo(0);
+                }
+                if (controls != null) {
+                    controls.invalidate();
+                }
+            }
+
+            @Override
+            public void onError(VideoPlayer videoPlayer, Exception e) {
+                FileLog.e(e);
+                if (lightInstagramInlinePlayer == player) {
+                    releaseLightInstagramInline();
+                }
+            }
+
+            @Override
+            public void onVideoSizeChanged(int width, int height, int unappliedRotationDegrees, float pixelWidthHeightRatio) {
+                lightInstagramVideoWidth = width;
+                lightInstagramVideoHeight = height;
+                lightInstagramVideoPixelRatio = pixelWidthHeightRatio;
+                applyLightInstagramInlineTransform();
+            }
+
+            @Override
+            public void onRenderedFirstFrame() {
+                if (controls != null) {
+                    controls.invalidate();
+                }
+            }
+        });
+        texture.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override
+            public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
+                prepareLightInstagramInlinePlayer(player, file);
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
+                applyLightInstagramInlineTransform();
+            }
+
+            @Override
+            public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
+                return true;
+            }
+
+            @Override
+            public void onSurfaceTextureUpdated(SurfaceTexture surface) {
+            }
+        });
+        player.setTextureView(texture);
+        addView(frame);
+        layoutLightInstagramInline();
+        if (texture.isAvailable()) {
+            prepareLightInstagramInlinePlayer(player, file);
+        }
+        invalidate();
+    }
+
+    private void prepareLightInstagramInlinePlayer(VideoPlayer player, File file) {
+        if (player != lightInstagramInlinePlayer || lightInstagramInlinePrepared) {
+            return;
+        }
+        lightInstagramInlinePrepared = true;
+        try {
+            player.preparePlayer(Uri.fromFile(file), "other");
+            player.setLooping(false);
+            player.play();
+        } catch (Exception e) {
+            FileLog.e(e);
+            releaseLightInstagramInline();
+        }
+    }
+
+    private void releaseLightInstagramInline() {
+        if (lightInstagramInlinePlayer != null) {
+            try {
+                lightInstagramInlinePlayer.releasePlayer(false);
+            } catch (Exception ignore) {
+            }
+            lightInstagramInlinePlayer = null;
+        }
+        if (lightInstagramInlineContainer != null) {
+            removeView(lightInstagramInlineContainer);
+            lightInstagramInlineContainer = null;
+        }
+        lightInstagramInlineTexture = null;
+        lightInstagramInlineControls = null;
+        lightInstagramInlinePath = null;
+        lightInstagramInlineUrl = null;
+        lightInstagramInlineDownloading = false;
+        lightInstagramInlinePrepared = false;
+        invalidate();
+    }
+
+    private void layoutLightInstagramInline() {
+        if (lightInstagramInlineContainer == null) {
+            return;
+        }
+        int x, y, width, height;
+        if (hasLinkPreview && photoImage.getImageWidth() > 0 && photoImage.getImageHeight() > 0) {
+            x = (int) photoImage.getImageX();
+            y = (int) photoImage.getImageY();
+            width = (int) photoImage.getImageWidth();
+            height = (int) photoImage.getImageHeight();
+        } else {
+            if (lightInstagramRect.isEmpty()) {
+                layoutLightInstagramCard();
+            }
+            x = (int) lightInstagramRect.left;
+            y = (int) lightInstagramRect.top;
+            width = (int) lightInstagramRect.width();
+            height = (int) lightInstagramRect.height();
+        }
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        lightInstagramInlineContainer.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        lightInstagramInlineContainer.layout(x, y, x + width, y + height);
+        applyLightInstagramInlineTransform();
+    }
+
+    private void applyLightInstagramInlineTransform() {
+        final TextureView texture = lightInstagramInlineTexture;
+        if (texture == null || lightInstagramVideoWidth <= 0 || lightInstagramVideoHeight <= 0) {
+            return;
+        }
+        final int viewWidth = texture.getWidth();
+        final int viewHeight = texture.getHeight();
+        if (viewWidth <= 0 || viewHeight <= 0) {
+            return;
+        }
+        final float videoAspect = (lightInstagramVideoWidth * lightInstagramVideoPixelRatio) / (float) lightInstagramVideoHeight;
+        final float viewAspect = viewWidth / (float) viewHeight;
+        float scaleX = 1f;
+        float scaleY = 1f;
+        if (videoAspect > viewAspect) {
+            scaleY = viewAspect / videoAspect;
+        } else if (videoAspect < viewAspect) {
+            scaleX = videoAspect / viewAspect;
+        }
+        final Matrix matrix = new Matrix();
+        matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f);
+        texture.setTransform(matrix);
+    }
+
+    private void toggleLightInstagramInline() {
+        final VideoPlayer player = lightInstagramInlinePlayer;
+        if (player == null) {
+            return;
+        }
+        if (player.isPlaying()) {
+            player.pause();
+        } else {
+            player.play();
+        }
+        if (lightInstagramInlineControls != null) {
+            lightInstagramInlineControls.invalidate();
+        }
+    }
+
+    private void openLightInstagramFullscreen() {
+        if (lightInstagramInlinePath == null) {
+            return;
+        }
+        final long position = lightInstagramInlinePlayer == null ? 0 : lightInstagramInlinePlayer.getCurrentPosition();
+        final String path = lightInstagramInlinePath;
+        releaseLightInstagramInline();
+        try {
+            final Intent intent = new Intent(getContext(), InstagramVideoPlayerActivity.class);
+            intent.putExtra(InstagramVideoPlayerActivity.EXTRA_VIDEO_PATH, path);
+            intent.putExtra(InstagramVideoPlayerActivity.EXTRA_START_POSITION, position);
+            getContext().startActivity(intent);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private void drawLightInstagramLoading(Canvas canvas, float cx, float cy, float radius) {
+        ensureLightInstagramPaints();
+        lightInstagramPlayPaint.setColor(0x73000000);
+        lightInstagramPlayPaint.setAlpha(255);
+        canvas.drawCircle(cx, cy, radius, lightInstagramPlayPaint);
+        final Paint ring = lightInstagramDownloadPaint;
+        ring.setColor(0xCCFFFFFF);
+        ring.setStrokeWidth(dp(2));
+        final float angle = (System.currentTimeMillis() % 1000) / 1000f * 360f;
+        canvas.drawArc(cx - radius + dp(4), cy - radius + dp(4), cx + radius - dp(4), cy + radius - dp(4), angle, 90, false, ring);
+        postInvalidateDelayed(50);
+    }
+
+    private class LightInstagramControls extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final Runnable ticker = new Runnable() {
+            @Override
+            public void run() {
+                invalidate();
+                if (getWindowToken() != null) {
+                    postDelayed(this, 500);
+                }
+            }
+        };
+
+        LightInstagramControls(Context context) {
+            super(context);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+            setClickable(true);
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            postDelayed(ticker, 500);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            removeCallbacks(ticker);
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            final int width = getWidth();
+            final int height = getHeight();
+            if (width <= 0 || height <= 0) {
+                return;
+            }
+            final VideoPlayer player = lightInstagramInlinePlayer;
+            final float radius = dp(18);
+            final float fullscreenX = width - dp(10) - radius;
+            final float fullscreenY = height - dp(10) - radius;
+
+            paint.setColor(0x66000000);
+            canvas.drawCircle(fullscreenX, fullscreenY, radius, paint);
+            stroke.setColor(0xCCFFFFFF);
+            stroke.setStrokeWidth(dp(1.5f));
+            canvas.drawCircle(fullscreenX, fullscreenY, radius - dp(1), stroke);
+            stroke.setColor(Color.WHITE);
+            stroke.setStrokeWidth(dp(2));
+            path.reset();
+            final float s = dp(5);
+            path.moveTo(fullscreenX - s, fullscreenY - s + dp(3));
+            path.lineTo(fullscreenX - s, fullscreenY - s);
+            path.lineTo(fullscreenX - s + dp(3), fullscreenY - s);
+            path.moveTo(fullscreenX + s - dp(3), fullscreenY - s);
+            path.lineTo(fullscreenX + s, fullscreenY - s);
+            path.lineTo(fullscreenX + s, fullscreenY - s + dp(3));
+            path.moveTo(fullscreenX - s, fullscreenY + s - dp(3));
+            path.lineTo(fullscreenX - s, fullscreenY + s);
+            path.lineTo(fullscreenX - s + dp(3), fullscreenY + s);
+            path.moveTo(fullscreenX + s - dp(3), fullscreenY + s);
+            path.lineTo(fullscreenX + s, fullscreenY + s);
+            path.lineTo(fullscreenX + s, fullscreenY + s - dp(3));
+            canvas.drawPath(path, stroke);
+
+            if (player != null && !player.isPlaying()) {
+                paint.setColor(0x73000000);
+                canvas.drawCircle(width / 2f, height / 2f, dp(28), paint);
+                stroke.setColor(0xCCFFFFFF);
+                stroke.setStrokeWidth(dp(1.5f));
+                canvas.drawCircle(width / 2f, height / 2f, dp(28) - dp(0.75f), stroke);
+                final float t = dp(11);
+                path.reset();
+                path.moveTo(width / 2f - t * 0.55f, height / 2f - t * 0.85f);
+                path.lineTo(width / 2f - t * 0.55f, height / 2f + t * 0.85f);
+                path.lineTo(width / 2f + t * 0.8f, height / 2f);
+                path.close();
+                paint.setColor(Color.WHITE);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawPath(path, paint);
+            }
+
+            if (player != null) {
+                final long duration = player.getDuration();
+                if (duration > 0) {
+                    final long position = player.getCurrentPosition();
+                    final float progress = Math.min(1f, Math.max(0f, position / (float) duration));
+                    paint.setColor(0x66000000);
+                    canvas.drawRect(0, height - dp(4), width, height, paint);
+                    paint.setColor(0xFFFFFFFF);
+                    canvas.drawRect(0, height - dp(4), width * progress, height, paint);
+                }
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (event.getAction() == MotionEvent.ACTION_UP) {
+                final float radius = dp(18);
+                final float fullscreenX = getWidth() - dp(10) - radius;
+                final float fullscreenY = getHeight() - dp(10) - radius;
+                final float dx = event.getX() - fullscreenX;
+                final float dy = event.getY() - fullscreenY;
+                if (dx * dx + dy * dy <= (radius + dp(4)) * (radius + dp(4))) {
+                    openLightInstagramFullscreen();
+                } else {
+                    toggleLightInstagramInline();
+                }
+                return true;
+            }
+            return true;
+        }
     }
 
     public void drawLinkPreview(Canvas canvas, float alpha) {

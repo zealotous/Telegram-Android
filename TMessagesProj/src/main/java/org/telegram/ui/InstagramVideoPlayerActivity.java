@@ -40,6 +40,7 @@ import java.io.File;
 public class InstagramVideoPlayerActivity extends Activity implements VideoPlayer.VideoPlayerDelegate {
 
     public static final String EXTRA_VIDEO_PATH = "videoPath";
+    public static final String EXTRA_START_POSITION = "startPosition";
 
     private TextureView textureView;
     private VideoPlayer videoPlayer;
@@ -54,6 +55,7 @@ public class InstagramVideoPlayerActivity extends Activity implements VideoPlaye
     private boolean ended;
     private int videoWidth;
     private int videoHeight;
+    private long startPosition;
     private float videoPixelRatio = 1f;
 
     private final Runnable progressRunnable = new Runnable() {
@@ -70,6 +72,7 @@ public class InstagramVideoPlayerActivity extends Activity implements VideoPlaye
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         final String path = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_VIDEO_PATH);
+        startPosition = getIntent() == null ? 0 : getIntent().getLongExtra(EXTRA_START_POSITION, 0);
         if (path == null || path.isEmpty() || !new File(path).exists()) {
             finish();
             return;
@@ -188,6 +191,9 @@ public class InstagramVideoPlayerActivity extends Activity implements VideoPlaye
         try {
             videoPlayer.preparePlayer(Uri.fromFile(new File(path)), "other");
             videoPlayer.setLooping(false);
+            if (startPosition > 0) {
+                videoPlayer.seekTo(startPosition);
+            }
             videoPlayer.play();
         } catch (Exception e) {
             FileLog.e(e);

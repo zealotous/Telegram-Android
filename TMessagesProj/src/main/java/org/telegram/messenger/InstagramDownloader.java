@@ -47,6 +47,11 @@ public final class InstagramDownloader {
         void onError(String message);
     }
 
+    public interface InlineCallback {
+        void onReady(File file);
+        void onError(String message);
+    }
+
     public static final class MediaItem {
         public final String url;
         public final String fileName;
@@ -69,6 +74,14 @@ public final class InstagramDownloader {
         return MEDIA_URL.matcher(url).find();
     }
 
+    public static boolean isBlockedError(String message) {
+        return message != null && (message.contains("Could not read the media")
+                || message.contains("require_login")
+                || message.contains("Please wait a few minutes")
+                || message.contains("HTTP 401")
+                || message.contains("HTTP 403"));
+    }
+
     public static void download(final Context context, final String url, final Callback callback) {
         download(context, url, true, callback);
     }
@@ -89,6 +102,47 @@ public final class InstagramDownloader {
         }
         openPlayer(context, cached.getAbsolutePath());
         return true;
+    }
+
+    /**
+     * Opens the video inside the chat bubble. Uses the cached file when it exists, otherwise starts
+     * a download and reports the finished file back to the caller.
+     */
+    public static void playInline(final Context context, final String url, final InlineCallback callback) {
+        final Context appContext = context.getApplicationContext();
+        if (callback == null) {
+            return;
+        }
+        final File cached = getCachedVideo(appContext, url);
+        if (cached != null) {
+            AndroidUtilities.runOnUIThread(() -> callback.onReady(cached));
+            return;
+        }
+        final Matcher matcher = MEDIA_URL.matcher(url == null ? "" : url);
+        if (!matcher.find()) {
+            AndroidUtilities.runOnUIThread(() -> callback.onError("Invalid Instagram URL"));
+            return;
+        }
+        final String shortcode = matcher.group(2);
+        synchronized (INLINE_CALLBACKS) {
+            INLINE_CALLBACKS.put(shortcode, callback);
+        }
+        download(appContext, url, false, new Callback() {
+            @Override
+            public void onResolved(int count) {
+            }
+
+            @Override
+            public void onError(String message) {
+                InlineCallback removed;
+                synchronized (INLINE_CALLBACKS) {
+                    removed = INLINE_CALLBACKS.remove(shortcode);
+                }
+                if (removed != null) {
+                    AndroidUtilities.runOnUIThread(() -> removed.onError(message));
+                }
+            }
+        });
     }
 
     private static File getCacheDir(Context context) {
@@ -373,6 +427,7 @@ public final class InstagramDownloader {
         return enqueued;
     }
 
+    private static final HashMap<String, InlineCallback> INLINE_CALLBACKS = new HashMap<>();
     private static final HashMap<Long, String> PENDING_DOWNLOADS = new HashMap<>();
     private static final HashMap<Long, Boolean> PENDING_OPEN_WHEN_DONE = new HashMap<>();
     private static BroadcastReceiver downloadCompleteReceiver;
@@ -483,6 +538,16 @@ public final class InstagramDownloader {
                 if (openWhenDone) {
                     final String path = target.getAbsolutePath();
                     AndroidUtilities.runOnUIThread(() -> openPlayer(appContext, path));
+                } else {
+                    InlineCallback inline;
+                    final String cacheName = fileName.endsWith(".mp4") ? fileName.substring(0, fileName.length() - 4) : fileName;
+                    synchronized (INLINE_CALLBACKS) {
+                        inline = INLINE_CALLBACKS.remove(cacheName);
+                    }
+                    if (inline != null) {
+                        final File file = target;
+                        AndroidUtilities.runOnUIThread(() -> inline.onReady(file));
+                    }
                 }
             } catch (Exception e) {
                 FileLog.e(e);
