@@ -14241,6 +14241,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             player.preparePlayer(Uri.fromFile(file), "other");
             player.setLooping(false);
             player.play();
+            if (lightInstagramInlineControls != null) {
+                lightInstagramInlineControls.showPauseTemporarily();
+            }
         } catch (Exception e) {
             FileLog.e(e);
             releaseLightInstagramInline();
@@ -14328,11 +14331,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         if (player.isPlaying()) {
             player.pause();
+            if (lightInstagramInlineControls != null) {
+                lightInstagramInlineControls.invalidate();
+            }
         } else {
             player.play();
-        }
-        if (lightInstagramInlineControls != null) {
-            lightInstagramInlineControls.invalidate();
+            if (lightInstagramInlineControls != null) {
+                lightInstagramInlineControls.showPauseTemporarily();
+            }
         }
     }
 
@@ -14395,6 +14401,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
+        private long pauseVisibleUntil;
+        private final Runnable hidePause = new Runnable() {
+            @Override
+            public void run() {
+                invalidate();
+            }
+        };
         private final Runnable ticker = new Runnable() {
             @Override
             public void run() {
@@ -14413,10 +14426,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             setClickable(true);
         }
 
+        void showPauseTemporarily() {
+            pauseVisibleUntil = System.currentTimeMillis() + 2000;
+            removeCallbacks(hidePause);
+            postDelayed(hidePause, 2000);
+            invalidate();
+        }
+
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             postDelayed(ticker, 500);
+            showPauseTemporarily();
         }
 
         @Override
@@ -14464,6 +14485,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (player != null) {
                 final float centerX = width / 2f;
                 final float centerY = height / 2f;
+                final boolean showCenter = !playing || System.currentTimeMillis() < pauseVisibleUntil;
+                if (showCenter) {
                 paint.setColor(playing ? 0x4D000000 : 0x73000000);
                 canvas.drawCircle(centerX, centerY, dp(28), paint);
                 stroke.setColor(playing ? 0x99FFFFFF : 0xCCFFFFFF);
@@ -14484,7 +14507,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     path.lineTo(centerX + t * 0.8f, centerY);
                     path.close();
                     canvas.drawPath(path, paint);
+                }
+                }
 
+                if (!playing) {
                     final float downloadRadius = dp(17);
                     final float downloadX = dp(10) + downloadRadius;
                     final float downloadY = dp(10) + downloadRadius;
