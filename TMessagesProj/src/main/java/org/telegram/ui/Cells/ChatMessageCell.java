@@ -13802,8 +13802,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 && !currentMessageObject.isGiveawayOrGiveawayResults();
     }
 
+    private int getLightInstagramVideoHeight() {
+        return (int) Math.min(dp(400), AndroidUtilities.displaySize.y * 0.55f);
+    }
+
     private int getLightInstagramCardHeight() {
-        return dp(250);
+        return dp(36) + getLightInstagramVideoHeight();
     }
 
     private void layoutLightInstagramCard() {
@@ -13811,8 +13815,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         final int right = getBackgroundDrawableRight() - dp(10) - getExtraTextX();
         final int top = (int) (textY + currentMessageObject.textHeight() + dp(6));
         lightInstagramRect.set(left, top, Math.max(left + dp(180), right), top + getLightInstagramCardHeight());
+
         final float header = dp(36);
-        lightInstagramVideoRect.set(lightInstagramRect.left, lightInstagramRect.top + header, lightInstagramRect.right, lightInstagramRect.bottom);
+        float videoHeight = lightInstagramRect.height() - header;
+        float videoWidth = videoHeight * 9f / 16f;
+        float videoLeft = lightInstagramRect.centerX() - videoWidth / 2f;
+        if (videoLeft < lightInstagramRect.left) {
+            videoLeft = lightInstagramRect.left;
+            videoWidth = lightInstagramRect.width();
+        }
+        lightInstagramVideoRect.set(videoLeft, lightInstagramRect.top + header, videoLeft + videoWidth, lightInstagramRect.bottom);
+
         final float radius = dp(27);
         final float cx = lightInstagramVideoRect.centerX();
         final float cy = lightInstagramVideoRect.centerY();
