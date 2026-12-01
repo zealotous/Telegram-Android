@@ -14336,6 +14336,31 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
     }
 
+    private void saveLightInstagramInline() {
+        final String url = lightInstagramInlineUrl;
+        if (url == null) {
+            return;
+        }
+        InstagramDownloader.saveCachedToDownloads(getContext(), url, new InstagramDownloader.Callback() {
+            @Override
+            public void onResolved(int count) {
+                try {
+                    Toast.makeText(getContext(), getContext().getString(R.string.InstagramSavedToDownloads), Toast.LENGTH_SHORT).show();
+                } catch (Exception ignore) {
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                try {
+                    final int res = InstagramDownloader.isBlockedError(message) ? R.string.InstagramDownloadBlocked : R.string.InstagramDownloadFailed;
+                    Toast.makeText(getContext(), getContext().getString(res), Toast.LENGTH_SHORT).show();
+                } catch (Exception ignore) {
+                }
+            }
+        });
+    }
+
     private void openLightInstagramFullscreen() {
         if (lightInstagramInlinePath == null) {
             return;
@@ -14408,15 +14433,16 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 return;
             }
             final VideoPlayer player = lightInstagramInlinePlayer;
-            final float radius = dp(18);
-            final float fullscreenX = width - dp(10) - radius;
-            final float fullscreenY = height - dp(10) - radius;
+            final boolean playing = player != null && player.isPlaying();
 
+            final float fullscreenRadius = dp(18);
+            final float fullscreenX = width - dp(10) - fullscreenRadius;
+            final float fullscreenY = height - dp(10) - fullscreenRadius;
             paint.setColor(0x66000000);
-            canvas.drawCircle(fullscreenX, fullscreenY, radius, paint);
+            canvas.drawCircle(fullscreenX, fullscreenY, fullscreenRadius, paint);
             stroke.setColor(0xCCFFFFFF);
             stroke.setStrokeWidth(dp(1.5f));
-            canvas.drawCircle(fullscreenX, fullscreenY, radius - dp(1), stroke);
+            canvas.drawCircle(fullscreenX, fullscreenY, fullscreenRadius - dp(1), stroke);
             stroke.setColor(Color.WHITE);
             stroke.setStrokeWidth(dp(2));
             path.reset();
@@ -14435,24 +14461,53 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             path.lineTo(fullscreenX + s, fullscreenY + s - dp(3));
             canvas.drawPath(path, stroke);
 
-            if (player != null && !player.isPlaying()) {
-                paint.setColor(0x73000000);
-                canvas.drawCircle(width / 2f, height / 2f, dp(28), paint);
-                stroke.setColor(0xCCFFFFFF);
+            if (player != null) {
+                final float centerX = width / 2f;
+                final float centerY = height / 2f;
+                paint.setColor(playing ? 0x4D000000 : 0x73000000);
+                canvas.drawCircle(centerX, centerY, dp(28), paint);
+                stroke.setColor(playing ? 0x99FFFFFF : 0xCCFFFFFF);
                 stroke.setStrokeWidth(dp(1.5f));
-                canvas.drawCircle(width / 2f, height / 2f, dp(28) - dp(0.75f), stroke);
-                final float t = dp(11);
-                path.reset();
-                path.moveTo(width / 2f - t * 0.55f, height / 2f - t * 0.85f);
-                path.lineTo(width / 2f - t * 0.55f, height / 2f + t * 0.85f);
-                path.lineTo(width / 2f + t * 0.8f, height / 2f);
-                path.close();
+                canvas.drawCircle(centerX, centerY, dp(28) - dp(0.75f), stroke);
                 paint.setColor(Color.WHITE);
                 paint.setStyle(Paint.Style.FILL);
-                canvas.drawPath(path, paint);
-            }
+                if (playing) {
+                    final float barWidth = dp(4.5f);
+                    final float barHeight = dp(18);
+                    canvas.drawRoundRect(centerX - dp(7), centerY - barHeight / 2f, centerX - dp(7) + barWidth, centerY + barHeight / 2f, dp(1), dp(1), paint);
+                    canvas.drawRoundRect(centerX + dp(2.5f), centerY - barHeight / 2f, centerX + dp(2.5f) + barWidth, centerY + barHeight / 2f, dp(1), dp(1), paint);
+                } else {
+                    final float t = dp(11);
+                    path.reset();
+                    path.moveTo(centerX - t * 0.55f, centerY - t * 0.85f);
+                    path.lineTo(centerX - t * 0.55f, centerY + t * 0.85f);
+                    path.lineTo(centerX + t * 0.8f, centerY);
+                    path.close();
+                    canvas.drawPath(path, paint);
 
-            if (player != null) {
+                    final float downloadRadius = dp(17);
+                    final float downloadX = dp(10) + downloadRadius;
+                    final float downloadY = dp(10) + downloadRadius;
+                    paint.setColor(0x73000000);
+                    canvas.drawCircle(downloadX, downloadY, downloadRadius, paint);
+                    stroke.setColor(0xCCFFFFFF);
+                    stroke.setStrokeWidth(dp(1.5f));
+                    canvas.drawCircle(downloadX, downloadY, downloadRadius - dp(0.75f), stroke);
+                    stroke.setColor(Color.WHITE);
+                    stroke.setStrokeWidth(Math.max(dp(1.4f), downloadRadius * 0.14f));
+                    path.reset();
+                    path.moveTo(downloadX - downloadRadius * 0.36f, downloadY + downloadRadius * 0.14f);
+                    path.lineTo(downloadX - downloadRadius * 0.36f, downloadY + downloadRadius * 0.38f);
+                    path.lineTo(downloadX + downloadRadius * 0.36f, downloadY + downloadRadius * 0.38f);
+                    path.lineTo(downloadX + downloadRadius * 0.36f, downloadY + downloadRadius * 0.14f);
+                    path.moveTo(downloadX, downloadY - downloadRadius * 0.5f);
+                    path.lineTo(downloadX, downloadY + downloadRadius * 0.14f);
+                    path.moveTo(downloadX - downloadRadius * 0.22f, downloadY - downloadRadius * 0.12f);
+                    path.lineTo(downloadX, downloadY + downloadRadius * 0.14f);
+                    path.lineTo(downloadX + downloadRadius * 0.22f, downloadY - downloadRadius * 0.12f);
+                    canvas.drawPath(path, stroke);
+                }
+
                 final long duration = player.getDuration();
                 if (duration > 0) {
                     final long position = player.getCurrentPosition();
@@ -14473,11 +14528,27 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 final float fullscreenY = getHeight() - dp(10) - radius;
                 final float dx = event.getX() - fullscreenX;
                 final float dy = event.getY() - fullscreenY;
-                if (dx * dx + dy * dy <= (radius + dp(4)) * (radius + dp(4))) {
+                final boolean fullscreen = dx * dx + dy * dy <= (radius + dp(4)) * (radius + dp(4));
+                if (fullscreen) {
                     openLightInstagramFullscreen();
-                } else {
-                    toggleLightInstagramInline();
+                    return true;
                 }
+                final VideoPlayer player = lightInstagramInlinePlayer;
+                if (player == null) {
+                    return true;
+                }
+                if (!player.isPlaying()) {
+                    final float downloadRadius = dp(17);
+                    final float downloadX = dp(10) + downloadRadius;
+                    final float downloadY = dp(10) + downloadRadius;
+                    final float ddx = event.getX() - downloadX;
+                    final float ddy = event.getY() - downloadY;
+                    if (ddx * ddx + ddy * ddy <= (downloadRadius + dp(4)) * (downloadRadius + dp(4))) {
+                        saveLightInstagramInline();
+                        return true;
+                    }
+                }
+                toggleLightInstagramInline();
                 return true;
             }
             return true;

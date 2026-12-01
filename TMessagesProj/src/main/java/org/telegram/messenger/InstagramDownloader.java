@@ -1,6 +1,7 @@
 package org.telegram.messenger;
 
 import android.app.DownloadManager;
+import android.content.ContentValues;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
@@ -10,6 +11,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.database.Cursor;
 import android.net.Uri;
+import android.provider.MediaStore;
 import android.os.Build;
 import android.os.Environment;
 import android.util.Log;
@@ -18,7 +20,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -208,6 +212,66 @@ public final class InstagramDownloader {
                     callback.onError(ApplicationLoader.applicationContext.getString(R.string.InstagramDownloadFailed));
                 }
             });
+        });
+    }
+
+    public static void saveCachedToDownloads(final Context context, final String url, final Callback callback) {
+        final Context appContext = context.getApplicationContext();
+        final Matcher matcher = MEDIA_URL.matcher(url == null ? "" : url);
+        if (!matcher.find()) {
+            callback.onError("Invalid Instagram URL");
+            return;
+        }
+        final String shortcode = matcher.group(2);
+        final File cached = getCachedVideo(appContext, url);
+        if (cached == null) {
+            download(appContext, url, false, callback);
+            return;
+        }
+        Utilities.globalQueue.postRunnable(() -> {
+            try {
+                final String name = "instagram_" + shortcode + ".mp4";
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Instagram");
+                    Uri destination = appContext.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (destination == null) {
+                        throw new Exception("Could not create the Downloads file");
+                    }
+                    try (InputStream in = new FileInputStream(cached);
+                         OutputStream out = appContext.getContentResolver().openOutputStream(destination)) {
+                        if (out == null) {
+                            throw new Exception("Could not open the Downloads file");
+                        }
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = in.read(buffer)) > 0) {
+                            out.write(buffer, 0, read);
+                        }
+                    }
+                } else {
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Instagram");
+                    if (!dir.exists()) {
+                        dir.mkdirs();
+                    }
+                    File destination = new File(dir, name);
+                    try (InputStream in = new FileInputStream(cached);
+                         OutputStream out = new FileOutputStream(destination)) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = in.read(buffer)) > 0) {
+                            out.write(buffer, 0, read);
+                        }
+                    }
+                }
+                AndroidUtilities.runOnUIThread(() -> callback.onResolved(1));
+            } catch (Exception e) {
+                FileLog.e(e);
+                final String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                AndroidUtilities.runOnUIThread(() -> callback.onError(message));
+            }
         });
     }
 

@@ -269,5 +269,6 @@
     <string name="InstagramDownloadFailed">Не удалось скачать это видео</string>
     <string name="InstagramDownloadBlocked">Instagram сейчас не отдаёт видео. Пост может быть закрытым или удалённым, либо Instagram ограничивает загрузку по IP. Попробуйте позже или с другой сети.</string>
     <string name="InstagramWatchVideo">Нажмите, чтобы смотреть во встроенном плеере</string>
+    <string name="InstagramSavedToDownloads">Видео сохранено в Downloads</string>
     <string name="InstagramNoVideo">Во этом посте нет видео</string>
 </resources>
