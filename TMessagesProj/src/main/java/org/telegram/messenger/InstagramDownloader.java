@@ -16,6 +16,8 @@ import android.os.Build;
 import android.os.Environment;
 import android.util.Log;
 
+import org.telegram.tgnet.TLRPC;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -273,6 +275,114 @@ public final class InstagramDownloader {
                 AndroidUtilities.runOnUIThread(() -> callback.onError(message));
             }
         });
+    }
+
+    public static boolean convertToVideo(MessageObject messageObject, File file, int account) {
+        if (messageObject == null || file == null || !file.exists() || !(messageObject.messageOwner instanceof TLRPC.TL_message)) {
+            return false;
+        }
+        if (messageObject.type == MessageObject.TYPE_VIDEO || messageObject.getDocument() != null) {
+            return false;
+        }
+        final TLRPC.TL_message owner = (TLRPC.TL_message) messageObject.messageOwner;
+
+        int duration = 0;
+        int width = 0;
+        int height = 0;
+        Bitmap frame = null;
+        final MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(file.getAbsolutePath());
+            final String durationValue = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            if (durationValue != null) {
+                duration = (int) Math.max(0, Long.parseLong(durationValue) / 1000);
+            }
+            final String widthValue = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+            final String heightValue = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+            if (widthValue != null) {
+                width = Integer.parseInt(widthValue);
+            }
+            if (heightValue != null) {
+                height = Integer.parseInt(heightValue);
+            }
+            frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+        } catch (Exception e) {
+            FileLog.e(e);
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignore) {
+            }
+        }
+
+        final TLRPC.TL_document document = new TLRPC.TL_document();
+        document.id = (System.currentTimeMillis() << 20) ^ Utilities.random.nextLong() & 0x7fffffffffffffffL;
+        document.access_hash = 0;
+        document.dc_id = 4;
+        document.mime_type = "video/mp4";
+        document.file_name = file.getName();
+        document.size = file.length();
+        document.date = owner.date;
+
+        final TLRPC.TL_documentAttributeVideo video = new TLRPC.TL_documentAttributeVideo();
+        video.duration = duration;
+        video.w = width > 0 ? width : (frame != null ? frame.getWidth() : 0);
+        video.h = height > 0 ? height : (frame != null ? frame.getHeight() : 0);
+        video.supports_streaming = true;
+        document.attributes.add(video);
+        final TLRPC.TL_documentAttributeFilename filename = new TLRPC.TL_documentAttributeFilename();
+        filename.file_name = document.file_name;
+        document.attributes.add(filename);
+
+        if (frame != null) {
+            try {
+                final int frameWidth = frame.getWidth();
+                final int frameHeight = frame.getHeight();
+                final float scale = Math.min(1f, 320f / Math.max(frameWidth, frameHeight));
+                final Bitmap thumb = Bitmap.createScaledBitmap(frame, Math.max(1, (int) (frameWidth * scale)), Math.max(1, (int) (frameHeight * scale)), true);
+                final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                thumb.compress(Bitmap.CompressFormat.JPEG, 80, bytes);
+                final byte[] data = bytes.toByteArray();
+
+                final TLRPC.TL_photoSize size = new TLRPC.TL_photoSize();
+                size.type = "x";
+                size.w = thumb.getWidth();
+                size.h = thumb.getHeight();
+                size.size = data.length;
+                final TLRPC.TL_fileLocationToBeDeprecated location = new TLRPC.TL_fileLocationToBeDeprecated();
+                location.dc_id = 4;
+                location.volume_id = Utilities.random.nextLong();
+                location.local_id = Utilities.random.nextInt() & 0x7fffffff;
+                size.location = location;
+                document.thumbs.add(size);
+
+                final File thumbFile = FileLoader.getInstance(account).getPathToAttach(size, false);
+                final File parent = thumbFile.getParentFile();
+                if (parent != null) {
+                    parent.mkdirs();
+                }
+                try (FileOutputStream out = new FileOutputStream(thumbFile)) {
+                    out.write(data);
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        }
+
+        final TLRPC.TL_messageMediaDocument media = new TLRPC.TL_messageMediaDocument();
+        media.document = document;
+        media.flags |= 1;
+        owner.media = media;
+        owner.flags |= TLRPC.MESSAGE_FLAG_HAS_MEDIA;
+        owner.attachPath = file.getAbsolutePath();
+
+        messageObject.setType();
+        messageObject.generateLayout(null);
+        messageObject.checkMediaExistance();
+        messageObject.attachPathExists = true;
+        messageObject.mediaExists = true;
+        messageObject.forceUpdate = true;
+        return true;
     }
 
     public static void loadPoster(final Context context, final String url, final PosterCallback callback) {

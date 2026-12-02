@@ -6794,7 +6794,11 @@ public class MessageObject {
             return lightInstagramUrl;
         }
         lightInstagramUrlChecked = true;
-        if (isOutOwner() || messageOwner == null) {
+        if (messageOwner == null) {
+            return null;
+        }
+        // Incoming messages and Saved Messages get the card; ordinary outgoing messages do not.
+        if (isOutOwner() && !isSaved) {
             return null;
         }
         TLRPC.MessageMedia media = getMedia(this);

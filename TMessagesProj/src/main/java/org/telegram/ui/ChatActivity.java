@@ -35,6 +35,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.media.MediaMetadataRetriever;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -353,6 +354,7 @@ import org.telegram.utils.glass.positions.GlassPositionsMerger;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
+import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.io.InputStream;
@@ -17533,6 +17535,47 @@ public class ChatActivity extends BaseFragment implements
         progressDialogCurrent = null;
 
         sideControlsButtonsLayout.setButtonLoading(ChatActivitySideControlsButtonsLayout.BUTTON_PAGE_DOWN, false, true);
+    }
+
+    private static final HashSet<String> savedInstagramRequests = new HashSet<>();
+
+    private void requestSavedInstagramVideo(final MessageObject messageObject) {
+        if (messageObject == null || !messageObject.isSaved) {
+            return;
+        }
+        final String url = messageObject.getLightInstagramUrl();
+        if (url == null) {
+            return;
+        }
+        final String key = messageObject.getDialogId() + "_" + messageObject.getId();
+        synchronized (savedInstagramRequests) {
+            if (!savedInstagramRequests.add(key)) {
+                return;
+            }
+        }
+        InstagramDownloader.playInline(getContext(), url, new InstagramDownloader.InlineCallback() {
+            @Override
+            public void onReady(File file) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (convertSavedInstagramToVideo(messageObject, file)) {
+                        if (chatAdapter != null) {
+                            final int index = messages.indexOf(messageObject);
+                            if (index >= 0) {
+                                chatAdapter.notifyItemChanged(chatAdapter.messagesStartRow + index);
+                            }
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void onError(String message) {
+            }
+        });
+    }
+
+    private boolean convertSavedInstagramToVideo(MessageObject messageObject, File file) {
+        return InstagramDownloader.convertToVideo(messageObject, file, currentAccount);
     }
 
     private void downloadInstagramVideo(final String str, final boolean openWhenDone) {
@@ -41998,6 +42041,11 @@ public class ChatActivity extends BaseFragment implements
         @Override
         public void didPressLightInstagram(ChatMessageCell cell, MessageObject messageObject, String url, boolean play) {
             downloadInstagramVideo(url, play);
+        }
+
+        @Override
+        public void didRequestSavedInstagramVideo(ChatMessageCell cell, MessageObject messageObject) {
+            requestSavedInstagramVideo(messageObject);
         }
 
         @Override

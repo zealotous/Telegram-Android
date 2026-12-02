@@ -674,6 +674,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         default void didPressLightInstagram(ChatMessageCell cell, MessageObject messageObject, String url, boolean play) {
         }
 
+        default void didRequestSavedInstagramVideo(ChatMessageCell cell, MessageObject messageObject) {
+        }
+
         default void didPressImage(ChatMessageCell cell, float x, float y, boolean fullPreview) {
         }
 
@@ -6304,6 +6307,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public MultiLayoutTypingAnimator botDraftTypingAnimator;
 
     private void setMessageContent(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean bottomNear, boolean topNear, boolean firstInChat, boolean lastInChatList) {
+        if (messageObject != null && !messageObject.preview && messageObject.isSaved
+                && (messageObject.type == MessageObject.TYPE_TEXT || messageObject.type == MessageObject.TYPE_EMOJIS)
+                && messageObject.getLightInstagramUrl() != null && delegate != null) {
+            final ChatMessageCellDelegate currentDelegate = delegate;
+            final MessageObject savedMessage = messageObject;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (delegate == currentDelegate) {
+                    currentDelegate.didRequestSavedInstagramVideo(this, savedMessage);
+                }
+            });
+        }
         if (currentMessageObject != messageObject) {
             releaseLightInstagramInline();
             lightInstagramPoster = null;
