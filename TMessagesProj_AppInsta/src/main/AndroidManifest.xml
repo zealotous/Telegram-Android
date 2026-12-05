@@ -11,5 +11,10 @@
             android:name="org.telegram.messenger.InstaTestActivity"
             android:exported="true"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+
+        <activity
+            android:name="org.telegram.messenger.YoutubeTestActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
     </application>
 </manifest>

@@ -172,6 +172,7 @@ import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.InstagramDownloader;
+import org.telegram.messenger.YoutubeDownloader;
 import org.telegram.messenger.LanguageDetector;
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.LocaleController;
@@ -17576,6 +17577,46 @@ public class ChatActivity extends BaseFragment implements
 
     private boolean convertSavedInstagramToVideo(MessageObject messageObject, File file) {
         return InstagramDownloader.convertToVideo(messageObject, file, currentAccount);
+    }
+
+    private void downloadYoutubeVideo(final String str, final boolean openWhenDone) {
+        if (str == null || !YoutubeDownloader.isYoutubeUrl(str)) {
+            return;
+        }
+        try {
+            final Bulletin loadingBulletin = BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.dots_loading, getString(R.string.YoutubeDownloading));
+            loadingBulletin.show();
+            YoutubeDownloader.download(getContext(), str, openWhenDone, new YoutubeDownloader.Callback() {
+                @Override
+                public void onResolved(int count) {
+                    try {
+                        loadingBulletin.hide();
+                    } catch (Exception ignore) {
+                    }
+                    if (count > 0) {
+                        BulletinFactory.of(ChatActivity.this).createSuccessBulletin(ApplicationLoader.applicationContext.getString(R.string.YoutubeDownloadStarted)).show();
+                    }
+                }
+
+                @Override
+                public void onError(String message) {
+                    try {
+                        loadingBulletin.hide();
+                    } catch (Exception ignore) {
+                    }
+                    final String text = YoutubeDownloader.isBlockedError(message)
+                            ? getString(R.string.YoutubeDownloadBlocked)
+                            : getString(R.string.YoutubeDownloadFailed);
+                    BulletinFactory.of(ChatActivity.this).createErrorBulletin(text).show();
+                }
+            });
+        } catch (Exception e) {
+            FileLog.e(e);
+            try {
+                BulletinFactory.of(ChatActivity.this).createErrorBulletin(getString(R.string.YoutubeDownloadFailed)).show();
+            } catch (Exception ignore) {
+            }
+        }
     }
 
     private void downloadInstagramVideo(final String str, final boolean openWhenDone) {
@@ -45371,6 +45412,13 @@ public class ChatActivity extends BaseFragment implements
             options.add(R.drawable.menu_download_round, getString(R.string.InstagramDownloadVideo), () -> {
                 dialog.dismiss();
                 downloadInstagramVideo(str, true);
+            });
+        }
+
+        if (YoutubeDownloader.isYoutubeUrl(str)) {
+            options.add(R.drawable.menu_download_round, getString(R.string.YoutubeDownloadVideo), () -> {
+                dialog.dismiss();
+                downloadYoutubeVideo(str, true);
             });
         }
 

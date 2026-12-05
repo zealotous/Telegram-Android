@@ -59,12 +59,19 @@ android {
     buildTypes {
         debug {
             debuggable true
-            jniDebuggable true
+            jniDebuggable false
             signingConfig signingConfigs.debug
             minifyEnabled false
             multiDexEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), '../TMessagesProj/proguard-rules.pro'
-            ndk.debugSymbolLevel = 'FULL'
+            ndk.debugSymbolLevel = 'NONE'
+        }
+
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+            multiDexEnabled true
+            ndk.debugSymbolLevel = 'NONE'
         }
     }
 
