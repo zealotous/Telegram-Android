@@ -131,6 +131,7 @@ import org.telegram.messenger.FlagSecureReason;
 import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.InstagramDownloader;
+import org.telegram.messenger.YoutubeDownloader;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.LocaleController;
@@ -672,6 +673,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
 
         default void didPressLightInstagram(ChatMessageCell cell, MessageObject messageObject, String url, boolean play) {
+        }
+
+        default void didPressLightYoutube(ChatMessageCell cell, MessageObject messageObject, String url, boolean play) {
         }
 
         default void didRequestSavedInstagramVideo(ChatMessageCell cell, MessageObject messageObject) {
@@ -13798,10 +13802,28 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
     }
 
+    private String getLightMediaUrl() {
+        if (currentMessageObject == null) {
+            return null;
+        }
+        final String instagram = currentMessageObject.getLightInstagramUrl();
+        return instagram != null ? instagram : currentMessageObject.getLightYoutubeUrl();
+    }
+
+    private boolean isLightYoutubeUrl(String url) {
+        return url != null && YoutubeDownloader.isYoutubeUrl(url);
+    }
+
+    private File getLightCachedVideo(String url) {
+        return isLightYoutubeUrl(url)
+                ? YoutubeDownloader.getCachedVideo(getContext(), url)
+                : InstagramDownloader.getCachedVideo(getContext(), url);
+    }
+
     private boolean hasLightInstagram() {
         return currentMessageObject != null
                 && (currentMessageObject.type == MessageObject.TYPE_TEXT || currentMessageObject.type == MessageObject.TYPE_EMOJIS)
-                && currentMessageObject.getLightInstagramUrl() != null
+                && getLightMediaUrl() != null
                 && !currentMessageObject.preview
                 && !currentMessageObject.isSponsored()
                 && !currentMessageObject.isUnsupported()
@@ -13816,11 +13838,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 && !currentMessageObject.isGiveawayOrGiveawayResults();
     }
 
+    private int getLightInstagramCardWidth() {
+        return Math.min(dp(230), getParentWidth() - dp(56));
+    }
+
     private int getLightInstagramVideoHeight() {
         return (int) Math.min(dp(400), AndroidUtilities.displaySize.y * 0.55f);
     }
 
     private int getLightInstagramCardHeight() {
+        if (isLightYoutubeUrl(getLightMediaUrl())) {
+            return dp(36) + (int) (getLightInstagramCardWidth() * 9f / 16f);
+        }
         return dp(36) + getLightInstagramVideoHeight();
     }
 
@@ -13828,17 +13857,29 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         final int left = (int) (backgroundDrawableLeft + dp(drawPinnedBottom ? 12 : 18) + getExtraTextX() - dp(1.33f));
         final int right = getBackgroundDrawableRight() - dp(10) - getExtraTextX();
         final int top = (int) (textY + currentMessageObject.textHeight() + dp(6));
-        lightInstagramRect.set(left, top, Math.max(left + dp(180), right), top + getLightInstagramCardHeight());
+        final boolean youtube = isLightYoutubeUrl(getLightMediaUrl());
+        if (youtube) {
+            lightInstagramRect.set(left, top, left + getLightInstagramCardWidth(), top + getLightInstagramCardHeight());
+        } else {
+            lightInstagramRect.set(left, top, Math.max(left + dp(180), right), top + getLightInstagramCardHeight());
+        }
 
         final float header = dp(36);
-        float videoHeight = lightInstagramRect.height() - header;
-        float videoWidth = videoHeight * 9f / 16f;
-        float videoLeft = lightInstagramRect.centerX() - videoWidth / 2f;
-        if (videoLeft < lightInstagramRect.left) {
-            videoLeft = lightInstagramRect.left;
-            videoWidth = lightInstagramRect.width();
+        if (youtube) {
+            final float videoWidth = lightInstagramRect.width();
+            final float videoHeight = videoWidth * 9f / 16f;
+            lightInstagramVideoRect.set(lightInstagramRect.left, lightInstagramRect.top + header,
+                    lightInstagramRect.left + videoWidth, lightInstagramRect.top + header + videoHeight);
+        } else {
+            float videoHeight = lightInstagramRect.height() - header;
+            float videoWidth = videoHeight * 9f / 16f;
+            float videoLeft = lightInstagramRect.centerX() - videoWidth / 2f;
+            if (videoLeft < lightInstagramRect.left) {
+                videoLeft = lightInstagramRect.left;
+                videoWidth = lightInstagramRect.width();
+            }
+            lightInstagramVideoRect.set(videoLeft, lightInstagramRect.top + header, videoLeft + videoWidth, lightInstagramRect.bottom);
         }
-        lightInstagramVideoRect.set(videoLeft, lightInstagramRect.top + header, videoLeft + videoWidth, lightInstagramRect.bottom);
 
         final float radius = dp(27);
         final float cx = lightInstagramVideoRect.centerX();
@@ -13968,7 +14009,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         canvas.drawRoundRect(card, dp(14), dp(14), lightInstagramCardPaint);
 
         if (content) {
-            ensureLightInstagramPoster(currentMessageObject.getLightInstagramUrl());
+            ensureLightInstagramPoster(getLightMediaUrl());
             canvas.save();
             lightInstagramCardClipPath.reset();
             lightInstagramCardClipPath.addRoundRect(video, new float[]{0, 0, 0, 0, dp(14), dp(14), dp(14), dp(14)}, Path.Direction.CW);
@@ -13992,8 +14033,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             } else {
                 if (!video.equals(lightInstagramGradientRect)) {
                     lightInstagramGradientRect.set(video);
+                    final boolean youtube = isLightYoutubeUrl(getLightMediaUrl());
                     lightInstagramGradient = new LinearGradient(video.left, video.top, video.right, video.bottom,
-                            new int[]{0xFFF58529, 0xFFDD2A7B, 0xFF8134AF}, null, Shader.TileMode.CLAMP);
+                            youtube ? new int[]{0xFFFF0000, 0xFFB00000, 0xFF3A0000}
+                                    : new int[]{0xFFF58529, 0xFFDD2A7B, 0xFF8134AF}, null, Shader.TileMode.CLAMP);
                 }
                 lightInstagramCardPaint.setShader(lightInstagramGradient);
                 canvas.drawRect(video, lightInstagramCardPaint);
@@ -14009,12 +14052,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             drawLightInstagramDownload(canvas, lightInstagramDownloadRect.centerX(), lightInstagramDownloadRect.centerY(), dp(17), lightInstagramPressed == 2 ? 1f : 0.92f);
         }
 
+        final boolean youtube = isLightYoutubeUrl(getLightMediaUrl());
         lightInstagramTitlePaint.setColor(Color.WHITE);
         lightInstagramTitlePaint.setAlpha(255);
-        canvas.drawText("Instagram", card.left + dp(12), card.top + dp(16), lightInstagramTitlePaint);
+        canvas.drawText(youtube ? "YouTube" : "Instagram", card.left + dp(12), card.top + dp(16), lightInstagramTitlePaint);
         lightInstagramSubtitlePaint.setColor(Color.WHITE);
         lightInstagramSubtitlePaint.setAlpha(170);
-        canvas.drawText("Reel", card.left + dp(12), card.top + dp(31), lightInstagramSubtitlePaint);
+        canvas.drawText(youtube ? "Video" : "Reel", card.left + dp(12), card.top + dp(31), lightInstagramSubtitlePaint);
     }
 
     private void ensureLightInstagramPoster(String url) {
@@ -14028,12 +14072,22 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         lightInstagramPosterLastAttempt = System.currentTimeMillis();
         lightInstagramPoster = null;
         final String requestedUrl = url;
-        InstagramDownloader.loadPoster(getContext(), url, bitmap -> {
+        final InstagramDownloader.PosterCallback instagramCallback = bitmap -> {
             if (requestedUrl.equals(lightInstagramPosterUrl)) {
                 lightInstagramPoster = bitmap;
                 invalidate();
             }
-        });
+        };
+        if (isLightYoutubeUrl(url)) {
+            YoutubeDownloader.loadPoster(getContext(), url, bitmap -> {
+                if (requestedUrl.equals(lightInstagramPosterUrl)) {
+                    lightInstagramPoster = bitmap;
+                    invalidate();
+                }
+            });
+        } else {
+            InstagramDownloader.loadPoster(getContext(), url, instagramCallback);
+        }
     }
 
     private int lightInstagramHitButton(float x, float y) {
@@ -14089,13 +14143,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     lightInstagramPressed = 0;
                     invalidate();
                     if (hit == pressed) {
-                        final String url = currentMessageObject.getLightInstagramUrl();
+                        final String url = getLightMediaUrl();
                         if (url != null) {
                             playSoundEffect(SoundEffectConstants.CLICK);
                             if (pressed == 1) {
                                 startLightInstagramInline(url);
                             } else if (delegate != null) {
-                                delegate.didPressLightInstagram(this, currentMessageObject, url, false);
+                                if (isLightYoutubeUrl(url)) {
+                                    delegate.didPressLightYoutube(this, currentMessageObject, url, false);
+                                } else {
+                                    delegate.didPressLightInstagram(this, currentMessageObject, url, false);
+                                }
                             }
                         }
                     }
@@ -14125,39 +14183,68 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         releaseLightInstagramInline();
         lightInstagramInlineUrl = url;
-        final File cached = InstagramDownloader.getCachedVideo(getContext(), url);
+        final File cached = getLightCachedVideo(url);
         if (cached != null) {
             prepareLightInstagramInline(cached);
             return;
         }
         lightInstagramInlineDownloading = true;
         invalidate();
-        InstagramDownloader.playInline(getContext(), url, new InstagramDownloader.InlineCallback() {
-            @Override
-            public void onReady(File file) {
-                if (url.equals(lightInstagramInlineUrl)) {
-                    lightInstagramInlineDownloading = false;
-                    lightInstagramPosterUrl = null;
-                    prepareLightInstagramInline(file);
+        if (isLightYoutubeUrl(url)) {
+            YoutubeDownloader.playInline(getContext(), url, new YoutubeDownloader.InlineCallback() {
+                @Override
+                public void onReady(File file) {
+                    handleLightInlineReady(url, file);
                 }
-            }
 
-            @Override
-            public void onError(String message) {
-                if (url.equals(lightInstagramInlineUrl)) {
-                    lightInstagramInlineUrl = null;
-                    lightInstagramInlineDownloading = false;
-                    invalidate();
+                @Override
+                public void onError(String message) {
+                    handleLightInlineError(url, message);
                 }
-                try {
-                    final String text = InstagramDownloader.isBlockedError(message)
-                            ? getContext().getString(R.string.InstagramDownloadBlocked)
-                            : getContext().getString(R.string.InstagramDownloadFailed);
-                    Toast.makeText(getContext(), text, Toast.LENGTH_SHORT).show();
-                } catch (Exception ignore) {
+            });
+        } else {
+            InstagramDownloader.playInline(getContext(), url, new InstagramDownloader.InlineCallback() {
+                @Override
+                public void onReady(File file) {
+                    handleLightInlineReady(url, file);
                 }
+
+                @Override
+                public void onError(String message) {
+                    handleLightInlineError(url, message);
+                }
+            });
+        }
+    }
+
+    private void handleLightInlineReady(String url, File file) {
+        if (url.equals(lightInstagramInlineUrl)) {
+            lightInstagramInlineDownloading = false;
+            lightInstagramPosterUrl = null;
+            prepareLightInstagramInline(file);
+        }
+    }
+
+    private void handleLightInlineError(String url, String message) {
+        if (url.equals(lightInstagramInlineUrl)) {
+            lightInstagramInlineUrl = null;
+            lightInstagramInlineDownloading = false;
+            invalidate();
+        }
+        try {
+            final String text;
+            if (isLightYoutubeUrl(url)) {
+                text = YoutubeDownloader.isBlockedError(message)
+                        ? getContext().getString(R.string.YoutubeDownloadBlocked)
+                        : getContext().getString(R.string.YoutubeDownloadFailed);
+            } else {
+                text = InstagramDownloader.isBlockedError(message)
+                        ? getContext().getString(R.string.InstagramDownloadBlocked)
+                        : getContext().getString(R.string.InstagramDownloadFailed);
             }
-        });
+            Toast.makeText(getContext(), text, Toast.LENGTH_SHORT).show();
+        } catch (Exception ignore) {
+        }
     }
 
     private void prepareLightInstagramInline(final File file) {
@@ -14361,24 +14448,45 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (url == null) {
             return;
         }
-        InstagramDownloader.saveCachedToDownloads(getContext(), url, new InstagramDownloader.Callback() {
-            @Override
-            public void onResolved(int count) {
-                try {
-                    Toast.makeText(getContext(), getContext().getString(R.string.InstagramSavedToDownloads), Toast.LENGTH_SHORT).show();
-                } catch (Exception ignore) {
+        if (isLightYoutubeUrl(url)) {
+            YoutubeDownloader.saveCachedToDownloads(getContext(), url, new YoutubeDownloader.Callback() {
+                @Override
+                public void onResolved(int count) {
+                    try {
+                        Toast.makeText(getContext(), getContext().getString(R.string.YoutubeSavedToDownloads), Toast.LENGTH_SHORT).show();
+                    } catch (Exception ignore) {
+                    }
                 }
-            }
 
-            @Override
-            public void onError(String message) {
-                try {
-                    final int res = InstagramDownloader.isBlockedError(message) ? R.string.InstagramDownloadBlocked : R.string.InstagramDownloadFailed;
-                    Toast.makeText(getContext(), getContext().getString(res), Toast.LENGTH_SHORT).show();
-                } catch (Exception ignore) {
+                @Override
+                public void onError(String message) {
+                    try {
+                        final int res = YoutubeDownloader.isBlockedError(message) ? R.string.YoutubeDownloadBlocked : R.string.YoutubeDownloadFailed;
+                        Toast.makeText(getContext(), getContext().getString(res), Toast.LENGTH_SHORT).show();
+                    } catch (Exception ignore) {
+                    }
                 }
-            }
-        });
+            });
+        } else {
+            InstagramDownloader.saveCachedToDownloads(getContext(), url, new InstagramDownloader.Callback() {
+                @Override
+                public void onResolved(int count) {
+                    try {
+                        Toast.makeText(getContext(), getContext().getString(R.string.InstagramSavedToDownloads), Toast.LENGTH_SHORT).show();
+                    } catch (Exception ignore) {
+                    }
+                }
+
+                @Override
+                public void onError(String message) {
+                    try {
+                        final int res = InstagramDownloader.isBlockedError(message) ? R.string.InstagramDownloadBlocked : R.string.InstagramDownloadFailed;
+                        Toast.makeText(getContext(), getContext().getString(res), Toast.LENGTH_SHORT).show();
+                    } catch (Exception ignore) {
+                    }
+                }
+            });
+        }
     }
 
     private void openLightInstagramFullscreen() {

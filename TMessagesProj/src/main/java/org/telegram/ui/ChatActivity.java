@@ -17619,6 +17619,44 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    private void downloadYoutubeToDownloads(final String str) {
+        if (str == null || !YoutubeDownloader.isYoutubeUrl(str)) {
+            return;
+        }
+        try {
+            final Bulletin loadingBulletin = BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.dots_loading, getString(R.string.YoutubeDownloading));
+            loadingBulletin.show();
+            YoutubeDownloader.downloadToDownloads(getContext(), str, new YoutubeDownloader.Callback() {
+                @Override
+                public void onResolved(int count) {
+                    try {
+                        loadingBulletin.hide();
+                    } catch (Exception ignore) {
+                    }
+                    BulletinFactory.of(ChatActivity.this).createSuccessBulletin(getString(R.string.YoutubeSavedToDownloads)).show();
+                }
+
+                @Override
+                public void onError(String message) {
+                    try {
+                        loadingBulletin.hide();
+                    } catch (Exception ignore) {
+                    }
+                    final String text = YoutubeDownloader.isBlockedError(message)
+                            ? getString(R.string.YoutubeDownloadBlocked)
+                            : getString(R.string.YoutubeDownloadFailed);
+                    BulletinFactory.of(ChatActivity.this).createErrorBulletin(text).show();
+                }
+            });
+        } catch (Exception e) {
+            FileLog.e(e);
+            try {
+                BulletinFactory.of(ChatActivity.this).createErrorBulletin(getString(R.string.YoutubeDownloadFailed)).show();
+            } catch (Exception ignore) {
+            }
+        }
+    }
+
     private void downloadInstagramVideo(final String str, final boolean openWhenDone) {
         if (str == null || !InstagramDownloader.isInstagramMediaUrl(str)) {
             return;
@@ -42082,6 +42120,15 @@ public class ChatActivity extends BaseFragment implements
         @Override
         public void didPressLightInstagram(ChatMessageCell cell, MessageObject messageObject, String url, boolean play) {
             downloadInstagramVideo(url, play);
+        }
+
+        @Override
+        public void didPressLightYoutube(ChatMessageCell cell, MessageObject messageObject, String url, boolean play) {
+            if (play) {
+                downloadYoutubeVideo(url, true);
+            } else {
+                downloadYoutubeToDownloads(url);
+            }
         }
 
         @Override

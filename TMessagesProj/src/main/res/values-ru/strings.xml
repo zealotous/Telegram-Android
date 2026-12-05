@@ -275,5 +275,6 @@
     <string name="YoutubeDownloadStarted">Скачивание видео началось</string>
     <string name="YoutubeDownloadFailed">Не удалось скачать это видео с YouTube</string>
     <string name="YoutubeDownloadBlocked">YouTube не отдал поток для скачивания. Возможно, видео с возрастным ограничением или YouTube блокирует загрузку с этой сети. Попробуйте позже.</string>
+    <string name="YoutubeSavedToDownloads">Видео сохранено в Downloads/YouTube</string>
     <string name="InstagramNoVideo">Во этом посте нет видео</string>
 </resources>

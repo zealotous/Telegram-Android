@@ -11691,5 +11691,6 @@
     <string name="YoutubeDownloadStarted">Video download started</string>
     <string name="YoutubeDownloadFailed">Could not download this YouTube video</string>
     <string name="YoutubeDownloadBlocked">YouTube did not return a downloadable stream. The video may be age-restricted, or YouTube is blocking downloads from this network. Try again later.</string>
+    <string name="YoutubeSavedToDownloads">Video saved to Downloads/YouTube</string>
     <string name="InstagramNoVideo">No video found in this post</string>
 </resources>

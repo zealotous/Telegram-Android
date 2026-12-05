@@ -68,6 +68,12 @@ public final class YoutubeDownloader {
         void onPoster(Bitmap bitmap);
     }
 
+    public interface InlineCallback {
+        void onReady(File file);
+
+        void onError(String message);
+    }
+
     private static final class ClientConfig {
         final String name;
         final JSONObject client;
@@ -127,6 +133,14 @@ public final class YoutubeDownloader {
         return url != null && URL_PATTERN.matcher(url).find();
     }
 
+    public static String findYoutubeUrl(String text) {
+        if (text == null) {
+            return null;
+        }
+        final Matcher matcher = URL_PATTERN.matcher(text);
+        return matcher.find() ? matcher.group() : null;
+    }
+
     public static boolean isBlockedError(String message) {
         if (message == null) {
             return false;
@@ -163,6 +177,50 @@ public final class YoutubeDownloader {
         }
         openPlayer(context, cached.getAbsolutePath());
         return true;
+    }
+
+    public static void playInline(final Context context, final String url, final InlineCallback callback) {
+        final Context appContext = context.getApplicationContext();
+        final File cached = getCachedVideo(appContext, url);
+        if (cached != null) {
+            AndroidUtilities.runOnUIThread(() -> callback.onReady(cached));
+            return;
+        }
+        download(appContext, url, false, new Callback() {
+            @Override
+            public void onResolved(int count) {
+                final File file = getCachedVideo(appContext, url);
+                if (file != null) {
+                    AndroidUtilities.runOnUIThread(() -> callback.onReady(file));
+                } else {
+                    AndroidUtilities.runOnUIThread(() -> callback.onError("The downloaded file is missing"));
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                AndroidUtilities.runOnUIThread(() -> callback.onError(message));
+            }
+        });
+    }
+
+    public static void downloadToDownloads(final Context context, final String url, final Callback callback) {
+        final Context appContext = context.getApplicationContext();
+        if (getCachedVideo(appContext, url) != null) {
+            saveCachedToDownloads(appContext, url, callback);
+            return;
+        }
+        playInline(appContext, url, new InlineCallback() {
+            @Override
+            public void onReady(File file) {
+                saveCachedToDownloads(appContext, url, callback);
+            }
+
+            @Override
+            public void onError(String message) {
+                callback.onError(message);
+            }
+        });
     }
 
     public static void download(final Context context, final String url, final Callback callback) {
@@ -1131,6 +1189,24 @@ public final class YoutubeDownloader {
                         } catch (Exception ignore) {
                         }
                     }
+                }
+            }
+            if (bitmap == null) {
+                try {
+                    final PlayerInfo info = resolve(id);
+                    if (info.thumbnailUrl != null && !info.thumbnailUrl.isEmpty()) {
+                        final HttpURLConnection connection = (HttpURLConnection) new URL(info.thumbnailUrl).openConnection();
+                        connection.setConnectTimeout(20_000);
+                        connection.setReadTimeout(20_000);
+                        connection.setRequestProperty("User-Agent", DESKTOP_UA);
+                        if (connection.getResponseCode() == 200) {
+                            try (InputStream in = connection.getInputStream()) {
+                                bitmap = BitmapFactory.decodeStream(in);
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    FileLog.e(e);
                 }
             }
             final Bitmap result = bitmap;

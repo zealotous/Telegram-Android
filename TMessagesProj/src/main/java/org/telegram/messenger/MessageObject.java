@@ -356,6 +356,8 @@ public class MessageObject {
     private boolean layoutCreated;
     private String lightInstagramUrl;
     private boolean lightInstagramUrlChecked;
+    private String lightYoutubeUrl;
+    private boolean lightYoutubeUrlChecked;
     private int generatedWithMinSize;
     private float generatedWithDensity;
     private boolean generatedWithCompactMode;
@@ -6816,6 +6818,33 @@ public class MessageObject {
             lightInstagramUrl = matcher.group();
         }
         return lightInstagramUrl;
+    }
+
+    /**
+     * Returns the YouTube link of an incoming or saved message so ChatMessageCell can draw the
+     * preview with a play button and a download icon.
+     */
+    public String getLightYoutubeUrl() {
+        if (lightYoutubeUrlChecked) {
+            return lightYoutubeUrl;
+        }
+        lightYoutubeUrlChecked = true;
+        if (messageOwner == null) {
+            return null;
+        }
+        TLRPC.MessageMedia media = getMedia(this);
+        if (media instanceof TLRPC.TL_messageMediaWebPage && media.webpage != null) {
+            if (YoutubeDownloader.isYoutubeUrl(media.webpage.url)) {
+                return lightYoutubeUrl = media.webpage.url;
+            }
+            if (!TextUtils.isEmpty(media.webpage.url)) {
+                return null;
+            }
+        }
+        if (messageOwner.message == null) {
+            return null;
+        }
+        return lightYoutubeUrl = YoutubeDownloader.findYoutubeUrl(messageOwner.message);
     }
 
     public static TLRPC.MessageMedia getMedia(MessageObject messageObject) {
