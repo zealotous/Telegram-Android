@@ -46,6 +46,19 @@ public class YoutubeTestActivity extends Activity {
         download.setOnClickListener(v -> runDownload());
         layout.addView(download);
 
+        final Button resolve = new Button(this);
+        resolve.setText("Resolve info");
+        resolve.setOnClickListener(v -> {
+            final String url = input.getText().toString().trim();
+            setStatus("Resolving...");
+            new Thread(() -> {
+                final String info = YoutubeDownloader.resolveInfo(url);
+                Log.d(TAG, "info " + info);
+                setStatus(info);
+            }).start();
+        });
+        layout.addView(resolve);
+
         final Button cached = new Button(this);
         cached.setText("Open cached");
         cached.setOnClickListener(v -> {
